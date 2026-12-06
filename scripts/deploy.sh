@@ -6,29 +6,18 @@ set -euo pipefail
 
 DEPLOY_HOST="${DEPLOY_HOST:-192.168.68.61}"
 DEPLOY_USER="${DEPLOY_USER:-gik}"
-FALLBACK_HOST="${FALLBACK_HOST:-192.168.68.58}"
 ROOT="/opt/cloud-agent"
 
-pick_host() {
-  local host="$1"
-  ssh -o BatchMode=yes -o ConnectTimeout=8 -o StrictHostKeyChecking=accept-new \
-    "${DEPLOY_USER}@${host}" 'echo ok' >/dev/null 2>&1
-}
-
-HOST=""
-if pick_host "$DEPLOY_HOST"; then
-  HOST="$DEPLOY_HOST"
-elif pick_host "$FALLBACK_HOST"; then
-  HOST="$FALLBACK_HOST"
-else
-  echo "cannot reach ${DEPLOY_USER}@${DEPLOY_HOST} or ${DEPLOY_USER}@${FALLBACK_HOST}" >&2
+if ! ssh -o BatchMode=yes -o ConnectTimeout=8 -o StrictHostKeyChecking=accept-new \
+  "${DEPLOY_USER}@${DEPLOY_HOST}" 'echo ok' >/dev/null 2>&1; then
+  echo "cannot reach ${DEPLOY_USER}@${DEPLOY_HOST}: TCP port 22 timed out" >&2
   exit 1
 fi
 
-echo "deploying origin/master to ${DEPLOY_USER}@${HOST}:${ROOT}"
+echo "deploying origin/master to ${DEPLOY_USER}@${DEPLOY_HOST}:${ROOT}"
 
 ssh -o BatchMode=yes -o ConnectTimeout=8 -o StrictHostKeyChecking=accept-new \
-  "${DEPLOY_USER}@${HOST}" "bash -s" -- "$ROOT" << 'EOF'
+  "${DEPLOY_USER}@${DEPLOY_HOST}" "bash -s" -- "$ROOT" << 'EOF'
 set -euo pipefail
 ROOT="$1"
 if [[ "$(id -un)" != "gik" ]]; then
