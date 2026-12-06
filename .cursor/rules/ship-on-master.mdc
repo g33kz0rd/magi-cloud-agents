@@ -1,0 +1,12 @@
+---
+description: Commit on master, push immediately, then deploy to Artaban
+alwaysApply: true
+---
+
+# Ship on master
+
+Do not create a branch. Do not open a pull request.
+
+1. Commit on `master`.
+2. Push `master` as soon as the change works.
+3. Run `scripts/deploy.sh` immediately after the push. The change is finished when Artaban is running that commit and `cloud-agent` on port 4000 answers healthy.
