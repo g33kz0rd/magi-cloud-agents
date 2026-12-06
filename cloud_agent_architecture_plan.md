@@ -3,7 +3,7 @@
 ## 1. Hardware & Resource Strategy (Bare-Metal Host)
 Running directly on the host OS without Docker keeps overhead near zero, giving your **Intel i5, 16GB RAM, and 500GB NVMe** maximum responsiveness for agent CLIs (`opencode` and `cursor-cli`), language servers (LSPs), and Git operations.
 * **RAM Allocation (16GB):**
-  * OS, Reverse Proxy, & Backend Control Plane: ~1GB
+  * OS & Backend Control Plane: ~1GB
   * Active Agent Session (`tmux` + `opencode` or `cursor-cli` + LSPs): ~500MB–1.5GB per active session.
   * Plenty of headroom for multiple concurrent sessions across different repositories without containerization overhead.
 * **Storage Strategy (500GB NVMe):**
@@ -16,19 +16,19 @@ Running directly on the host OS without Docker keeps overhead near zero, giving 
 ```
 [ Browser (HTML/JS UI) ]      [ Gemini / MCP Clients (im.geekah@gmail.com) ]
        │                                      │
-       ├── HTTPS / WSS (Google Session)       └── MCP Streamable HTTP / SSE (Google OAuth Bearer)
+       ├── HTTP / WSS (Google Session)        └── MCP Streamable HTTP / SSE (Google OAuth Bearer)
        │                                      │
-       ▼                                      ▼
-[ Caddy Reverse Proxy ] ─────────────► [ Auth Gatekeeper (im.geekah@gmail.com only) ]
-                                              │
-                                              ▼
-                                 [ Cloud Agent Control Plane ]
-                                   ├── MCP 2-Tier Router (/mcp)
-                                   ├── Host `gh` CLI (Pre-authenticated via Console)
-                                   ├── SQLite DB (Encrypted AI Keys, Repos, Sessions)
-                                   └── Host Tmux Session Manager
-                                          ├── [ tmux: sess_repoA ] -> opencode   (cwd: /repos/repoA)
-                                          └── [ tmux: sess_repoB ] -> cursor-cli (cwd: /repos/repoB)
+       └──────────────────┬───────────────────┘
+                          ▼
+              [ Cloud Agent Control Plane :4000 ]
+              [ Auth Gatekeeper (im.geekah@gmail.com only) ]
+                          │
+                          ├── MCP 2-Tier Router (/mcp)
+                          ├── Host `gh` CLI (Pre-authenticated via Console)
+                          ├── SQLite DB (Encrypted AI Keys, Repos, Sessions)
+                          └── Host Tmux Session Manager
+                                 ├── [ tmux: sess_repoA ] -> opencode   (cwd: /repos/repoA)
+                                 └── [ tmux: sess_repoB ] -> cursor-cli (cwd: /repos/repoB)
 ```
 
 ---
@@ -131,4 +131,4 @@ The MCP server exposes 6 tools strictly separated into **Tier 1 (Asynchronous Mu
 | **Git / GitHub** | Host `gh` CLI (`gh repo list`, `gh repo clone`) | Pre-authenticated on the console; works seamlessly inside `opencode` and `cursor-cli`. |
 | **PTY Bridge** | `node-pty` + host `tmux` | Connects WebSockets directly to native `tmux` sessions on the host. |
 | **Database** | SQLite (`better-sqlite3`) | Zero-maintenance single-file DB on your NVMe drive. |
-| **Reverse Proxy** | Caddy | Automatic HTTPS/SSL certificates for secure WSS and `/mcp` traffic. |
+| **Public listen** | Fastify on `:4000` | No reverse proxy; LAN clients connect directly. Use `PUBLIC_URL` for OAuth/MCP discovery. |
