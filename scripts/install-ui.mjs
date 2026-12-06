@@ -14,7 +14,7 @@ const marker = 'id="prod-link"';
 function walk(dir, out) {
   if (!fs.existsSync(dir)) return;
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (entry.name === "node_modules" || entry.name === ".git" || entry.name === "web") continue;
+    if (entry.name === "node_modules" || entry.name === ".git" || entry.name === "web" || entry.name === "src" || entry.name === "dist") continue;
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) walk(full, out);
     else if (/\.(html|js|mjs|cjs|ts)$/.test(entry.name)) out.push(full);
