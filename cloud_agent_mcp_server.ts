@@ -63,7 +63,7 @@ server.registerTool(
   {
     title: "Add Repository (Async)",
     description:
-      "Queues a GitHub repository to be cloned onto the bare-metal NVMe host via the host's authenticated `gh` CLI and registers its Production/Development target servers. Returns immediately once accepted.",
+      "Queues a GitHub repository to be cloned onto the bare-metal NVMe host via the host's authenticated `gh` CLI. Cloning only needs the repository. Production and development server URLs are optional and are stored only when provided. Returns immediately once accepted.",
     annotations: {
       readOnlyHint: false,
       destructiveHint: false,
@@ -80,7 +80,10 @@ server.registerTool(
       prod_url: z
         .string()
         .url()
-        .describe("Production server URL used for reference and health checks."),
+        .optional()
+        .describe(
+          "Optional production server URL used for reference and health checks. Leave it out to clone the repository with no production target."
+        ),
       dev_url: z
         .string()
         .url()
@@ -95,7 +98,11 @@ server.registerTool(
       "/repos/async",
       {
         method: "POST",
-        body: JSON.stringify({ repo, prod_url, dev_url }),
+        body: JSON.stringify({
+          repo,
+          ...(prod_url ? { prod_url } : {}),
+          ...(dev_url ? { dev_url } : {}),
+        }),
       }
     );
 

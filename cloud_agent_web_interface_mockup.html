@@ -381,18 +381,7 @@
         <h3 class="text-base font-semibold text-white">Clone Repository via Host <span class="font-mono text-emerald-400">gh</span> CLI</h3>
         <button onclick="closeModals()" class="text-zinc-400 hover:text-white cursor-pointer">✕</button>
       </div>
-      <p class="text-xs text-zinc-400 mb-4">Clones directly onto your NVMe drive using your host's pre-authenticated <span class="font-mono text-zinc-300">gh</span> CLI session.</p>
-
-      <div class="space-y-3 mb-4">
-        <div>
-          <label class="block text-xs font-medium text-zinc-400 mb-1">Production Server URL <span class="text-emerald-400">*</span></label>
-          <input id="clone-prod-url" type="url" placeholder="https://app.example.com" class="w-full bg-surface-950 border border-surface-700 rounded-lg px-3 py-1.5 text-xs font-mono text-white focus:outline-none focus:border-emerald-500" />
-        </div>
-        <div>
-          <label class="block text-xs font-medium text-zinc-400 mb-1">Development Server URL <span class="text-zinc-500">(Optional — used for testing changes)</span></label>
-          <input id="clone-dev-url" type="url" placeholder="https://dev.example.com" class="w-full bg-surface-950 border border-surface-700 rounded-lg px-3 py-1.5 text-xs font-mono text-white focus:outline-none focus:border-emerald-500" />
-        </div>
-      </div>
+      <p class="text-xs text-zinc-400 mb-4">Clones the repository onto the NVMe drive using the host's pre-authenticated <span class="font-mono text-zinc-300">gh</span> CLI session. Target servers can be added later.</p>
 
       <div class="text-xs font-medium text-zinc-400 mb-2">Repositories from <span class="font-mono text-zinc-300">gh repo list</span></div>
       <div class="space-y-2 max-h-52 overflow-y-auto mb-5" id="available-repos-list">
@@ -416,8 +405,8 @@
 
       <form onsubmit="saveProjectServers(event)" class="space-y-4">
         <div>
-          <label class="block text-xs font-medium text-zinc-400 mb-1.5">Production Server URL <span class="text-emerald-400">*</span></label>
-          <input id="edit-prod-url" type="url" required class="w-full bg-surface-950 border border-surface-700 rounded-lg px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-emerald-500" />
+          <label class="block text-xs font-medium text-zinc-400 mb-1.5">Production Server URL <span class="text-zinc-500">(Optional)</span></label>
+          <input id="edit-prod-url" type="url" placeholder="None configured" class="w-full bg-surface-950 border border-surface-700 rounded-lg px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-emerald-500" />
         </div>
 
         <div>
@@ -796,7 +785,7 @@
       } else {
         devContainer.innerHTML = `
           <span class="text-zinc-500 font-medium">Dev Test Target:</span>
-          <span class="font-mono text-zinc-500 italic">None (Prod only)</span>
+          <span class="font-mono text-zinc-500 italic">Not set</span>
         `;
       }
 
@@ -887,8 +876,10 @@
         } else if (cmd.toLowerCase().includes('test')) {
           if (ctx.proj.devUrl) {
             reply = `[${ctx.sess.agentCli} • ${ctx.sess.model}] Running verification requests against Development Server (${ctx.proj.devUrl})...\n✓ GET ${ctx.proj.devUrl}/health -> 200 OK (42ms)\n✓ Feature verified on dev environment.`;
-          } else {
+          } else if (ctx.proj.prodUrl) {
             reply = `No Development Server configured for ${ctx.proj.name}. Production target is ${ctx.proj.prodUrl}.`;
+          } else {
+            reply = `No target servers configured for ${ctx.proj.name}.`;
           }
         }
         ctx.sess.logs.push({ type: 'agent', text: reply });
@@ -970,8 +961,6 @@
 
     // ==================== CLONE REPO MODAL (VIA HOST GH CLI) ====================
     function openAddRepoModal() {
-      document.getElementById('clone-prod-url').value = 'https://app.acme.dev';
-      document.getElementById('clone-dev-url').value = '';
       const list = document.getElementById('available-repos-list');
       if (state.unclonedRepos.length === 0) {
         list.innerHTML = `<div class="text-xs text-zinc-500 py-4 text-center">All available repositories are already cloned!</div>`;
@@ -992,8 +981,6 @@
     }
 
     function cloneRepo(idx) {
-      const prodUrl = document.getElementById('clone-prod-url').value.trim() || 'https://prod.example.com';
-      const devUrl = document.getElementById('clone-dev-url').value.trim();
       const repo = state.unclonedRepos.splice(idx, 1)[0];
       const shortName = repo.name.split('/')[1];
       const newSessId = 'sess_' + Math.random().toString(16).slice(2, 7);
@@ -1002,8 +989,8 @@
         id: 'proj-' + Date.now(),
         name: repo.name,
         localPath: `/var/lib/cloud-agent/repos/${shortName}`,
-        prodUrl,
-        devUrl,
+        prodUrl: '',
+        devUrl: '',
         sessions: [
           {
             id: newSessId,
@@ -1014,7 +1001,6 @@
             logs: [
               { type: 'sys', text: `[gh] gh repo clone ${repo.name} /var/lib/cloud-agent/repos/${shortName}` },
               { type: 'sys', text: `[model] Active provider: ${state.aiConfig.defaultModel} | runtime locked: opencode` },
-              { type: 'sys', text: `[env] PROD_SERVER_URL=${prodUrl} | DEV_SERVER_URL=${devUrl || '(none)'}` },
               { type: 'opencode', text: `opencode initialized on branch main. Ready.` }
             ]
           }

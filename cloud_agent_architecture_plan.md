@@ -59,8 +59,8 @@ The MCP server exposes 6 tools strictly separated into **Tier 1 (Asynchronous Mu
 *Behavior:* These tools validate inputs, enqueue the background task on the host daemon, and **immediately return an `OK` acknowledgment** without blocking for completion.
 
 1. **`add_repo`**
-   * **Inputs:** `repo` (`owner/name` or HTTPS URL), `prod_url` (required), `dev_url` (optional).
-   * **Action:** Queues a background `gh repo clone <repo> /var/lib/cloud-agent/repos/<owner>/<repo>` on the host and registers the repository's target server URLs in SQLite.
+   * **Inputs:** `repo` (`owner/name` or HTTPS URL). `prod_url` and `dev_url` are both optional.
+   * **Action:** Queues a background `gh repo clone <repo> /var/lib/cloud-agent/repos/<owner>/<repo>` on the host. The clone needs only the repository. When a production or development URL is supplied, it is stored with the repository in SQLite.
    * **Response:** Immediate `{ "status": "OK", "accepted": true, "job_id": "..." }`.
 
 2. **`execute_plan`**
@@ -112,7 +112,7 @@ The MCP server exposes 6 tools strictly separated into **Tier 1 (Asynchronous Mu
 
 ### C. Project Configuration (Prod & Dev Servers)
 * **No Local Server Spawning:** Sessions modify repository files directly on disk without starting local dev servers or containers.
-* **Target Environments:** Each project stores a **Production Server URL** and an optional **Development Server URL** injected as `PROD_SERVER_URL` and `DEV_SERVER_URL` so the agent knows where to run verification checks.
+* **Target Environments:** A project may store a **Production Server URL** and a **Development Server URL**. When present they are injected as `PROD_SERVER_URL` and `DEV_SERVER_URL` so the agent knows where to run verification checks. Neither URL is required to clone or use a repository.
 
 ### D. Resumable Sessions & Single-Active-Session Lock
 * **Persistence via `tmux`:** Every session runs inside a detached `tmux` session (`tmux new-session -d -s sess_<id> -c <repo_path> "<agent_cli>"`).
