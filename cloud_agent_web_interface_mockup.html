@@ -1,0 +1,1160 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cloud Agent — Bare-Metal Workspace</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            surface: {
+              950: '#09090b',
+              900: '#111114',
+              850: '#18181c',
+              800: '#222228',
+              700: '#2e2e36',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #2e2e36; border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: #3f3f4a; }
+
+    @keyframes blink {
+      0%, 49% { opacity: 1; }
+      50%, 100% { opacity: 0; }
+    }
+    .cursor-blink {
+      animation: blink 1s infinite;
+    }
+  </style>
+</head>
+<body class="bg-surface-950 text-zinc-200 font-sans antialiased h-screen overflow-hidden select-none">
+
+  <!-- ==================== 1. GOOGLE OAUTH LOGIN VIEW (im.geekah@gmail.com ONLY) ==================== -->
+  <div id="login-view" class="h-full w-full flex flex-col items-center justify-center p-6 relative">
+    <div class="absolute inset-0 bg-[linear-gradient(to_right,#18181c_1px,transparent_1px),linear-gradient(to_bottom,#18181c_1px,transparent_1px)] bg-[size:3rem_3rem] [mask-image:radial-gradient(ellipse_60%_50%_at_50%_50%,#000_70%,transparent_100%)] pointer-events-none"></div>
+
+    <div class="relative z-10 max-w-md w-full bg-surface-900 border border-surface-700/80 rounded-2xl p-8 shadow-2xl">
+      <div class="flex items-center gap-3 mb-6">
+        <div class="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400 font-mono font-bold text-lg">
+          &gt;_
+        </div>
+        <div>
+          <h1 class="text-lg font-semibold text-white tracking-tight">Cloud Agent Host</h1>
+          <p class="text-xs text-zinc-400 font-mono">bare-metal • i5 / 16GB / 500GB NVMe</p>
+        </div>
+      </div>
+
+      <p class="text-sm text-zinc-400 leading-relaxed mb-5">
+        Private development control plane for <span class="text-zinc-200 font-mono text-xs bg-surface-800 px-1.5 py-0.5 rounded">opencode</span> and <span class="text-zinc-200 font-mono text-xs bg-surface-800 px-1.5 py-0.5 rounded">cursor-cli</span> sessions. GitHub access is pre-authenticated on the host via <span class="text-zinc-200 font-mono text-xs bg-surface-800 px-1.5 py-0.5 rounded">gh</span> CLI.
+      </p>
+
+      <div class="mb-5 px-3 py-2 rounded-lg bg-surface-950 border border-surface-800 flex items-center justify-between text-xs">
+        <span class="text-zinc-500">Allowed Identity</span>
+        <span class="font-mono text-emerald-400">im.geekah@gmail.com</span>
+      </div>
+
+      <button onclick="handleLogin()" class="w-full py-2.5 px-4 bg-white hover:bg-zinc-200 text-zinc-950 font-medium text-sm rounded-lg transition flex items-center justify-center gap-2.5 shadow-sm cursor-pointer">
+        <svg class="w-4 h-4" viewBox="0 0 24 24">
+          <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z"/>
+          <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.37 24 12 24z"/>
+          <path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14z"/>
+          <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.37 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96z"/>
+        </svg>
+        Continue with Google
+      </button>
+
+      <div class="mt-6 pt-5 border-t border-surface-800 flex items-center justify-between text-xs text-zinc-500">
+        <span class="flex items-center gap-1.5">
+          <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+          gh CLI Authenticated
+        </span>
+        <span class="font-mono">tmux + MCP ready</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 2. MAIN WORKSPACE VIEW ==================== -->
+  <div id="app-view" class="hidden h-full w-full flex">
+
+    <!-- LEFT SIDEBAR: Projects, Sessions & Global Config -->
+    <aside class="w-76 bg-surface-900 border-r border-surface-800 flex flex-col shrink-0">
+      <!-- Top Header -->
+      <div class="h-14 px-4 border-b border-surface-800 flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <div class="w-7 h-7 rounded-lg bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400 font-mono font-bold text-xs">
+            &gt;_
+          </div>
+          <span class="font-semibold text-sm text-white">Cloud Agent</span>
+        </div>
+        <button onclick="openAddRepoModal()" title="Add Repository via gh CLI" class="px-2 py-1 rounded-md bg-surface-800 hover:bg-surface-700 text-zinc-300 text-xs font-medium transition flex items-center gap-1 cursor-pointer">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+          <span>Repo</span>
+        </button>
+      </div>
+
+      <!-- Projects & Sessions Tree -->
+      <div class="flex-1 overflow-y-auto p-3 space-y-5" id="sidebar-tree">
+        <!-- Populated by JS -->
+      </div>
+
+      <!-- Server Telemetry, API Keys Config & User Footer -->
+      <div class="p-3 border-t border-surface-800 bg-surface-950/50 space-y-3">
+        <!-- AI Provider & Model Config Trigger -->
+        <button onclick="openAiConfigModal()" class="w-full px-3 py-2 rounded-lg bg-surface-850 hover:bg-surface-800 border border-surface-700/80 transition flex items-center justify-between text-xs cursor-pointer group">
+          <div class="flex items-center gap-2">
+            <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z"/></svg>
+            <span class="font-medium text-zinc-200 group-hover:text-white">API Keys & Models</span>
+          </div>
+          <span id="configured-providers-badge" class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+            2/3 active
+          </span>
+        </button>
+
+        <div class="space-y-1.5 text-[11px] font-mono text-zinc-400">
+          <div class="flex justify-between">
+            <span>Host RAM (16GB)</span>
+            <span class="text-zinc-300" id="ram-stat">2.8 / 16.0 GB</span>
+          </div>
+          <div class="w-full h-1.5 bg-surface-800 rounded-full overflow-hidden">
+            <div class="h-full bg-emerald-500/80 rounded-full" style="width: 18%"></div>
+          </div>
+          <div class="flex justify-between pt-1">
+            <span>NVMe (500GB) • gh CLI</span>
+            <span class="text-emerald-400">ready</span>
+          </div>
+        </div>
+
+        <div class="pt-2 border-t border-surface-800 flex items-center justify-between">
+          <div class="flex items-center gap-2 min-w-0">
+            <div class="w-6 h-6 rounded-full bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-[11px] font-bold text-emerald-300 shrink-0">
+              G
+            </div>
+            <span class="text-xs font-mono text-zinc-300 truncate">im.geekah@gmail.com</span>
+          </div>
+          <button onclick="handleLogout()" class="text-xs text-zinc-500 hover:text-zinc-300 transition shrink-0 ml-2 cursor-pointer">
+            Sign out
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- MAIN CONTENT: Terminal & Session Controls -->
+    <main class="flex-1 flex flex-col bg-surface-950 min-w-0">
+
+      <!-- Active Session Topbar -->
+      <header class="h-14 px-5 border-b border-surface-800 bg-surface-900/60 flex items-center justify-between gap-4">
+        <div class="flex items-center gap-3 min-w-0">
+          <span id="session-status-dot" class="w-2.5 h-2.5 rounded-full bg-emerald-400 shrink-0 shadow-[0_0_8px_rgba(52,211,153,0.6)]"></span>
+          <div class="truncate">
+            <div class="flex items-center gap-2">
+              <h2 id="active-session-title" class="text-sm font-semibold text-white truncate">feat/auth-middleware</h2>
+              <span id="active-repo-badge" class="text-[11px] font-mono px-2 py-0.5 rounded bg-surface-800 text-zinc-400 border border-surface-700">acme/backend-api</span>
+              <!-- Locked CLI Runtime Badge (Cannot be changed once session started) -->
+              <span id="active-cli-lock-badge" title="Agent CLI runtime is locked for the lifetime of this session" class="text-[11px] font-mono px-2 py-0.5 rounded flex items-center gap-1 border">
+                <!-- Populated by JS -->
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Session Actions & Model Selector -->
+        <div class="flex items-center gap-2 shrink-0">
+          <!-- Active Model Selector Dropdown -->
+          <div class="flex items-center bg-surface-900 border border-surface-700 rounded-md px-2 py-1 gap-1.5">
+            <span class="text-[10px] uppercase tracking-wider font-semibold text-zinc-500">Model</span>
+            <select id="session-model-select" onchange="handleSessionModelChange()" class="bg-transparent text-xs font-mono text-emerald-400 focus:outline-none cursor-pointer pr-1">
+              <!-- Populated dynamically based on configured API keys -->
+            </select>
+            <button onclick="openAiConfigModal()" title="Configure API Keys" class="text-zinc-400 hover:text-white pl-1 border-l border-surface-700 cursor-pointer">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+            </button>
+          </div>
+
+          <button onclick="openProjectSettingsModal()" class="px-2.5 py-1.5 text-xs font-medium rounded-md bg-surface-800 hover:bg-surface-700 text-zinc-200 border border-surface-700 transition flex items-center gap-1.5 cursor-pointer">
+            <svg class="w-3.5 h-3.5 text-zinc-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 12h14M5 12a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v4a2 2 0 01-2 2M5 12a2 2 0 00-2 2v4a2 2 0 002 2h14a2 2 0 002-2v-4a2 2 0 00-2-2"/></svg>
+            <span class="hidden sm:inline">Target Servers</span>
+          </button>
+
+          <button onclick="togglePauseSession()" id="pause-btn" class="px-2.5 py-1.5 text-xs font-medium rounded-md bg-surface-800 hover:bg-surface-700 text-zinc-200 border border-surface-700 transition flex items-center gap-1.5 cursor-pointer">
+            <!-- Populated by JS -->
+          </button>
+
+          <button onclick="openNewSessionModal()" class="px-3 py-1.5 text-xs font-medium rounded-md bg-emerald-600 hover:bg-emerald-500 text-white transition flex items-center gap-1.5 cursor-pointer">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+            <span>New Session</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Project Target Environments Strip (Prod & Dev Servers) -->
+      <div class="px-5 py-2 bg-surface-900/30 border-b border-surface-800/80 flex flex-wrap items-center justify-between gap-3 text-xs">
+        <div class="flex flex-wrap items-center gap-4">
+          <div class="flex items-center gap-1.5">
+            <span class="text-zinc-500 font-medium">Production:</span>
+            <a id="prod-server-link" href="#" target="_blank" class="font-mono text-zinc-300 hover:text-emerald-400 underline decoration-surface-700 underline-offset-2 transition">https://api.acme.dev</a>
+          </div>
+          <span class="text-surface-700">|</span>
+          <div class="flex items-center gap-1.5" id="dev-server-container">
+            <span class="text-zinc-500 font-medium">Dev Test Target:</span>
+            <a id="dev-server-link" href="#" target="_blank" class="font-mono text-emerald-400 hover:underline">https://dev-api.acme.dev</a>
+          </div>
+        </div>
+        <div class="text-[11px] text-zinc-500 font-mono flex items-center gap-2">
+          <span>tmux: <span id="tmux-id" class="text-zinc-400">sess_8f92a</span></span>
+          <span>•</span>
+          <span>1 active session limit per repo</span>
+        </div>
+      </div>
+
+      <!-- Toast Notification Banner -->
+      <div id="toast-banner" class="hidden mx-4 mt-3 px-4 py-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs flex items-center justify-between">
+        <span id="toast-message"></span>
+        <button onclick="hideToast()" class="text-amber-400 hover:text-white ml-4 cursor-pointer">✕</button>
+      </div>
+
+      <!-- Terminal Viewport (Simulated xterm.js connected to Agent PTY) -->
+      <div class="flex-1 p-4 overflow-hidden flex flex-col">
+        <div class="flex-1 bg-[#0c0c0e] border border-surface-800 rounded-xl flex flex-col overflow-hidden shadow-inner">
+          <!-- Terminal Window Chrome -->
+          <div class="h-8 px-4 bg-surface-900/90 border-b border-surface-800 flex items-center justify-between text-[11px] font-mono text-zinc-500">
+            <div class="flex items-center gap-2 truncate">
+              <span class="w-2.5 h-2.5 rounded-full bg-zinc-700 shrink-0"></span>
+              <span class="w-2.5 h-2.5 rounded-full bg-zinc-700 shrink-0"></span>
+              <span class="w-2.5 h-2.5 rounded-full bg-zinc-700 shrink-0"></span>
+              <span class="ml-2 text-zinc-400 truncate" id="terminal-cwd">/var/lib/cloud-agent/repos/backend-api (git: feat/auth-middleware)</span>
+            </div>
+            <span id="pty-status-badge" class="text-emerald-500/80 shrink-0">WSS PTY Connected</span>
+          </div>
+
+          <!-- Terminal Output Buffer -->
+          <div id="terminal-output" onclick="document.getElementById('terminal-input').focus()" class="flex-1 p-4 font-mono text-xs sm:text-[13px] leading-relaxed overflow-y-auto space-y-2 text-zinc-300 cursor-text select-text">
+            <!-- Populated dynamically per session -->
+          </div>
+
+          <!-- Interactive Prompt Bar -->
+          <form onsubmit="handleTerminalCommand(event)" class="px-4 py-2.5 bg-surface-900/50 border-t border-surface-800/80 flex items-center gap-2 font-mono text-xs sm:text-[13px]">
+            <span id="terminal-prompt-label" class="text-emerald-400 font-semibold">opencode&gt;</span>
+            <input
+              id="terminal-input"
+              type="text"
+              autocomplete="off"
+              placeholder="Send prompt to agent (try: 'status', 'diff', 'test dev server')..."
+              class="flex-1 bg-transparent text-white placeholder-zinc-600 focus:outline-none"
+            />
+            <button type="submit" class="text-[11px] px-2 py-1 rounded bg-surface-800 hover:bg-surface-700 text-zinc-300 cursor-pointer">
+              Send ↵
+            </button>
+          </form>
+        </div>
+      </div>
+
+    </main>
+  </div>
+
+  <!-- ==================== MODAL: AI PROVIDERS & MODEL CONFIGURATION ==================== -->
+  <div id="ai-config-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-surface-900 border border-surface-700 rounded-xl max-w-2xl w-full p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between mb-2">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-lg bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z"/></svg>
+          </div>
+          <div>
+            <h3 class="text-base font-semibold text-white">AI Providers & Model Configuration</h3>
+            <p class="text-xs text-zinc-400">Keys are encrypted in SQLite and injected into <span class="font-mono text-zinc-300">opencode</span> & <span class="font-mono text-zinc-300">cursor-cli</span> environments.</p>
+          </div>
+        </div>
+        <button onclick="closeModals()" class="text-zinc-400 hover:text-white cursor-pointer">✕</button>
+      </div>
+
+      <form onsubmit="saveAiConfig(event)" class="space-y-4 mt-5">
+        <!-- 1. Amazon Ergo -->
+        <div class="p-4 rounded-xl bg-surface-950 border border-surface-800 space-y-3">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2">
+              <span class="w-2 h-2 rounded-full" id="status-dot-ergo"></span>
+              <h4 class="text-sm font-semibold text-white">Amazon Ergo</h4>
+              <span class="text-[11px] font-mono px-2 py-0.5 rounded bg-surface-800 text-zinc-400">ergo-pro / ergo-lite</span>
+            </div>
+            <span id="badge-ergo" class="text-[11px] font-mono"></span>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div class="sm:col-span-2">
+              <label class="block text-[11px] font-medium text-zinc-400 mb-1">Amazon Ergo API Key</label>
+              <div class="relative flex items-center">
+                <input id="key-ergo" type="password" placeholder="ergo_live_..." class="w-full bg-surface-900 border border-surface-700 rounded-lg px-3 py-1.5 text-xs font-mono text-white focus:outline-none focus:border-emerald-500 pr-12" />
+                <button type="button" onclick="toggleSecretVisibility('key-ergo', this)" class="absolute right-2.5 text-[10px] font-mono text-zinc-400 hover:text-white cursor-pointer">SHOW</button>
+              </div>
+            </div>
+            <div>
+              <label class="block text-[11px] font-medium text-zinc-400 mb-1">Region / Endpoint</label>
+              <input id="region-ergo" type="text" placeholder="us-east-1" class="w-full bg-surface-900 border border-surface-700 rounded-lg px-3 py-1.5 text-xs font-mono text-white focus:outline-none focus:border-emerald-500" />
+            </div>
+          </div>
+        </div>
+
+        <!-- 2. Anthropic Claude -->
+        <div class="p-4 rounded-xl bg-surface-950 border border-surface-800 space-y-3">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2">
+              <span class="w-2 h-2 rounded-full" id="status-dot-claude"></span>
+              <h4 class="text-sm font-semibold text-white">Anthropic Claude</h4>
+              <span class="text-[11px] font-mono px-2 py-0.5 rounded bg-surface-800 text-zinc-400">claude-sonnet-4-6 / claude-opus-4-6</span>
+            </div>
+            <span id="badge-claude" class="text-[11px] font-mono"></span>
+          </div>
+          <div>
+            <label class="block text-[11px] font-medium text-zinc-400 mb-1">ANTHROPIC_API_KEY</label>
+            <div class="relative flex items-center">
+              <input id="key-claude" type="password" placeholder="sk-ant-api03-..." class="w-full bg-surface-900 border border-surface-700 rounded-lg px-3 py-1.5 text-xs font-mono text-white focus:outline-none focus:border-emerald-500 pr-12" />
+              <button type="button" onclick="toggleSecretVisibility('key-claude', this)" class="absolute right-2.5 text-[10px] font-mono text-zinc-400 hover:text-white cursor-pointer">SHOW</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 3. Grok / Composer -->
+        <div class="p-4 rounded-xl bg-surface-950 border border-surface-800 space-y-3">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2">
+              <span class="w-2 h-2 rounded-full" id="status-dot-grok"></span>
+              <h4 class="text-sm font-semibold text-white">Grok / Composer</h4>
+              <span class="text-[11px] font-mono px-2 py-0.5 rounded bg-surface-800 text-zinc-400">grok-3 / composer-1</span>
+            </div>
+            <span id="badge-grok" class="text-[11px] font-mono"></span>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div class="sm:col-span-2">
+              <label class="block text-[11px] font-medium text-zinc-400 mb-1">XAI / Composer API Key</label>
+              <div class="relative flex items-center">
+                <input id="key-grok" type="password" placeholder="xai-... or cmp-..." class="w-full bg-surface-900 border border-surface-700 rounded-lg px-3 py-1.5 text-xs font-mono text-white focus:outline-none focus:border-emerald-500 pr-12" />
+                <button type="button" onclick="toggleSecretVisibility('key-grok', this)" class="absolute right-2.5 text-[10px] font-mono text-zinc-400 hover:text-white cursor-pointer">SHOW</button>
+              </div>
+            </div>
+            <div>
+              <label class="block text-[11px] font-medium text-zinc-400 mb-1">Gateway Base URL</label>
+              <input id="endpoint-grok" type="text" placeholder="https://api.x.ai/v1" class="w-full bg-surface-900 border border-surface-700 rounded-lg px-3 py-1.5 text-xs font-mono text-white focus:outline-none focus:border-emerald-500" />
+            </div>
+          </div>
+        </div>
+
+        <!-- Default Model Preference -->
+        <div class="p-4 rounded-xl bg-surface-850/60 border border-surface-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <div class="text-xs font-semibold text-white">Default Model for New Sessions</div>
+            <div class="text-[11px] text-zinc-400">Only models with a configured provider key can be activated.</div>
+          </div>
+          <select id="default-model-select" class="bg-surface-950 border border-surface-700 rounded-lg px-3 py-1.5 text-xs font-mono text-emerald-400 focus:outline-none focus:border-emerald-500">
+            <!-- Populated by JS -->
+          </select>
+        </div>
+
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="closeModals()" class="px-3.5 py-1.5 text-xs rounded-lg bg-surface-800 hover:bg-surface-700 text-zinc-300 cursor-pointer">Cancel</button>
+          <button type="submit" class="px-4 py-1.5 text-xs font-medium rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer">Save Credentials & Sync Models</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: ADD REPOSITORY (VIA HOST GH CLI) ==================== -->
+  <div id="add-repo-modal" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-surface-900 border border-surface-700 rounded-xl max-w-lg w-full p-6 shadow-2xl">
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="text-base font-semibold text-white">Clone Repository via Host <span class="font-mono text-emerald-400">gh</span> CLI</h3>
+        <button onclick="closeModals()" class="text-zinc-400 hover:text-white cursor-pointer">✕</button>
+      </div>
+      <p class="text-xs text-zinc-400 mb-4">Clones directly onto your NVMe drive using your host's pre-authenticated <span class="font-mono text-zinc-300">gh</span> CLI session.</p>
+
+      <div class="space-y-3 mb-4">
+        <div>
+          <label class="block text-xs font-medium text-zinc-400 mb-1">Production Server URL <span class="text-emerald-400">*</span></label>
+          <input id="clone-prod-url" type="url" placeholder="https://app.example.com" class="w-full bg-surface-950 border border-surface-700 rounded-lg px-3 py-1.5 text-xs font-mono text-white focus:outline-none focus:border-emerald-500" />
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-zinc-400 mb-1">Development Server URL <span class="text-zinc-500">(Optional — used for testing changes)</span></label>
+          <input id="clone-dev-url" type="url" placeholder="https://dev.example.com" class="w-full bg-surface-950 border border-surface-700 rounded-lg px-3 py-1.5 text-xs font-mono text-white focus:outline-none focus:border-emerald-500" />
+        </div>
+      </div>
+
+      <div class="text-xs font-medium text-zinc-400 mb-2">Repositories from <span class="font-mono text-zinc-300">gh repo list</span></div>
+      <div class="space-y-2 max-h-52 overflow-y-auto mb-5" id="available-repos-list">
+        <!-- Populated by JS -->
+      </div>
+
+      <div class="flex justify-end gap-2">
+        <button onclick="closeModals()" class="px-3.5 py-1.5 text-xs rounded-lg bg-surface-800 hover:bg-surface-700 text-zinc-300 cursor-pointer">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: EDIT TARGET SERVERS ==================== -->
+  <div id="project-settings-modal" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-surface-900 border border-surface-700 rounded-xl max-w-md w-full p-6 shadow-2xl">
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="text-base font-semibold text-white">Target Server Environments</h3>
+        <button onclick="closeModals()" class="text-zinc-400 hover:text-white cursor-pointer">✕</button>
+      </div>
+      <p class="text-xs text-zinc-400 mb-4">Sessions modify repository files directly without starting local servers. Configure the live servers used to verify features for <span id="settings-repo-name" class="text-white font-mono"></span>.</p>
+
+      <form onsubmit="saveProjectServers(event)" class="space-y-4">
+        <div>
+          <label class="block text-xs font-medium text-zinc-400 mb-1.5">Production Server URL <span class="text-emerald-400">*</span></label>
+          <input id="edit-prod-url" type="url" required class="w-full bg-surface-950 border border-surface-700 rounded-lg px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-emerald-500" />
+        </div>
+
+        <div>
+          <label class="block text-xs font-medium text-zinc-400 mb-1.5">Development Server URL <span class="text-zinc-500">(Optional)</span></label>
+          <input id="edit-dev-url" type="url" placeholder="None configured" class="w-full bg-surface-950 border border-surface-700 rounded-lg px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-emerald-500" />
+        </div>
+
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="closeModals()" class="px-3.5 py-1.5 text-xs rounded-lg bg-surface-800 hover:bg-surface-700 text-zinc-300 cursor-pointer">Cancel</button>
+          <button type="submit" class="px-4 py-1.5 text-xs font-medium rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer">Save Targets</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: NEW SESSION (WITH LOCKED CLI RUNTIME TOGGLE) ==================== -->
+  <div id="new-session-modal" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-surface-900 border border-surface-700 rounded-xl max-w-md w-full p-6 shadow-2xl">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="text-base font-semibold text-white">Start New Agent Session</h3>
+        <button onclick="closeModals()" class="text-zinc-400 hover:text-white cursor-pointer">✕</button>
+      </div>
+
+      <form onsubmit="createNewSession(event)" class="space-y-4">
+        <div>
+          <label class="block text-xs font-medium text-zinc-400 mb-1.5">Target Cloned Repository</label>
+          <select id="new-session-repo" onchange="checkNewSessionRepoLock()" class="w-full bg-surface-950 border border-surface-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500">
+          </select>
+        </div>
+
+        <!-- Warning if selected repo already has an active session -->
+        <div id="repo-locked-warning" class="hidden p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 text-xs text-amber-300 space-y-1">
+          <div class="font-semibold flex items-center gap-1.5">
+            <span>⚠ Repository Locked by Active Session</span>
+          </div>
+          <p class="text-amber-200/80 leading-relaxed">
+            Only <strong>1 active session</strong> is allowed per repository at a time. Creating this session will automatically suspend <span id="locked-session-name" class="font-mono underline"></span>.
+          </p>
+        </div>
+
+        <!-- Agent CLI Runtime Toggle (Immutable once started) -->
+        <div>
+          <div class="flex items-center justify-between mb-1.5">
+            <label class="text-xs font-medium text-zinc-400">Agent CLI Runtime</label>
+            <span class="text-[11px] text-zinc-500 flex items-center gap-1">
+              <svg class="w-3 h-3 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
+              Locked once started
+            </span>
+          </div>
+          <div class="grid grid-cols-2 gap-2 p-1 rounded-lg bg-surface-950 border border-surface-800">
+            <button
+              type="button"
+              id="toggle-cli-opencode"
+              onclick="selectNewSessionCli('opencode')"
+              class="py-2 px-3 rounded-md text-xs font-mono font-medium transition flex items-center justify-center gap-1.5 cursor-pointer bg-emerald-600/20 text-emerald-300 border border-emerald-500/40"
+            >
+              <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+              opencode
+            </button>
+            <button
+              type="button"
+              id="toggle-cli-cursor"
+              onclick="selectNewSessionCli('cursor-cli')"
+              class="py-2 px-3 rounded-md text-xs font-mono font-medium transition flex items-center justify-center gap-1.5 cursor-pointer text-zinc-400 hover:text-zinc-200 border border-transparent"
+            >
+              <span class="w-2 h-2 rounded-full bg-zinc-600"></span>
+              cursor-cli
+            </button>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-medium text-zinc-400 mb-1.5">Session Name / Git Branch</label>
+          <input id="new-session-branch" type="text" required placeholder="e.g. feat/stripe-webhooks" class="w-full bg-surface-950 border border-surface-700 rounded-lg px-3 py-2 text-sm font-mono text-white focus:outline-none focus:border-emerald-500" />
+        </div>
+
+        <div>
+          <label class="block text-xs font-medium text-zinc-400 mb-1.5">Model Selection</label>
+          <select id="new-session-model" class="w-full bg-surface-950 border border-surface-700 rounded-lg px-3 py-2 text-xs font-mono text-emerald-400 focus:outline-none focus:border-emerald-500">
+          </select>
+        </div>
+
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="closeModals()" class="px-3.5 py-1.5 text-xs rounded-lg bg-surface-800 hover:bg-surface-700 text-zinc-300 cursor-pointer">Cancel</button>
+          <button type="submit" id="launch-session-btn" class="px-4 py-1.5 text-xs font-medium rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer">Start Session</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== APPLICATION LOGIC ==================== -->
+  <script>
+    const MODEL_CATALOG = [
+      { id: 'amazon-ergo/ergo-pro', label: 'Amazon Ergo Pro', provider: 'ergo', providerName: 'Amazon Ergo' },
+      { id: 'amazon-ergo/ergo-lite', label: 'Amazon Ergo Lite', provider: 'ergo', providerName: 'Amazon Ergo' },
+      { id: 'anthropic/claude-sonnet-4-6', label: 'Claude Sonnet 4.6', provider: 'claude', providerName: 'Anthropic' },
+      { id: 'anthropic/claude-opus-4-6', label: 'Claude Opus 4.6', provider: 'claude', providerName: 'Anthropic' },
+      { id: 'xai/grok-3', label: 'Grok 3', provider: 'grok', providerName: 'Grok / Composer' },
+      { id: 'composer/composer-1', label: 'Composer 1', provider: 'grok', providerName: 'Grok / Composer' }
+    ];
+
+    const state = {
+      userEmail: 'im.geekah@gmail.com',
+      selectedNewSessionCli: 'opencode',
+      aiConfig: {
+        ergo: { key: 'ergo_live_99a8b7c6d5e4f3a2', region: 'us-east-1' },
+        claude: { key: 'sk-ant-api03-88x99y77z66w55v', region: '' },
+        grok: { key: '', endpoint: 'https://api.x.ai/v1' },
+        defaultModel: 'anthropic/claude-sonnet-4-6'
+      },
+      projects: [
+        {
+          id: 'proj-1',
+          name: 'acme/backend-api',
+          localPath: '/var/lib/cloud-agent/repos/backend-api',
+          prodUrl: 'https://api.acme.dev',
+          devUrl: 'https://dev-api.acme.dev',
+          sessions: [
+            {
+              id: 'sess_8f92a',
+              branch: 'feat/auth-middleware',
+              agentCli: 'opencode',
+              model: 'anthropic/claude-sonnet-4-6',
+              status: 'running', // running | suspended
+              logs: [
+                { type: 'sys', text: '[tmux: sess_8f92a] Started native opencode session in /var/lib/cloud-agent/repos/backend-api (runtime locked: opencode)' },
+                { type: 'sys', text: '[model] Active provider: anthropic/claude-sonnet-4-6 | gh CLI: authenticated' },
+                { type: 'sys', text: '[env] PROD_SERVER_URL=https://api.acme.dev | DEV_SERVER_URL=https://dev-api.acme.dev' },
+                { type: 'opencode', text: 'OpenCode v0.4.2 ready on branch feat/auth-middleware (Code-only mode).' },
+                { type: 'user', text: 'Inspect src/middleware/jwt.ts and add refresh token rotation.' },
+                { type: 'agent', text: 'Reading src/middleware/jwt.ts...\n✓ Added refreshTokenRotation() and committed changes.\n✓ Push via `gh` / `git push` to trigger deployment on https://dev-api.acme.dev.' }
+              ]
+            },
+            {
+              id: 'sess_3c10b',
+              branch: 'fix/rate-limiter',
+              agentCli: 'cursor-cli',
+              model: 'amazon-ergo/ergo-pro',
+              status: 'suspended',
+              logs: [
+                { type: 'sys', text: '[tmux: sess_3c10b] Started cursor-cli session (runtime locked: cursor-cli).' },
+                { type: 'sys', text: '[tmux: sess_3c10b] Session suspended. Repository lock released.' },
+                { type: 'opencode', text: 'Saved cursor-cli context on branch fix/rate-limiter.' }
+              ]
+            }
+          ]
+        },
+        {
+          id: 'proj-2',
+          name: 'acme/marketing-site',
+          localPath: '/var/lib/cloud-agent/repos/marketing-site',
+          prodUrl: 'https://acme.dev',
+          devUrl: '',
+          sessions: [
+            {
+              id: 'sess_9d44e',
+              branch: 'chore/copy-updates',
+              agentCli: 'cursor-cli',
+              model: 'amazon-ergo/ergo-lite',
+              status: 'running',
+              logs: [
+                { type: 'sys', text: '[tmux: sess_9d44e] Started native cursor-cli session in /var/lib/cloud-agent/repos/marketing-site (runtime locked: cursor-cli)' },
+                { type: 'sys', text: '[model] Active provider: amazon-ergo/ergo-lite | gh CLI: authenticated' },
+                { type: 'sys', text: '[env] PROD_SERVER_URL=https://acme.dev | DEV_SERVER_URL=(none)' },
+                { type: 'opencode', text: 'cursor-cli ready in /var/lib/cloud-agent/repos/marketing-site. Waiting for instructions...' }
+              ]
+            }
+          ]
+        }
+      ],
+      unclonedRepos: [
+        { name: 'acme/mobile-app', desc: 'React Native Expo client', lang: 'TypeScript' },
+        { name: 'acme/billing-worker', desc: 'Stripe webhook processor', lang: 'Go' },
+        { name: 'geekah/dotfiles', desc: 'Neovim & tmux configurations', lang: 'Lua' }
+      ],
+      activeSessionId: 'sess_8f92a'
+    };
+
+    function handleLogin() {
+      document.getElementById('login-view').classList.add('hidden');
+      document.getElementById('app-view').classList.remove('hidden');
+      updateProviderBadge();
+      renderSidebar();
+      renderActiveSession();
+    }
+
+    function handleLogout() {
+      document.getElementById('app-view').classList.add('hidden');
+      document.getElementById('login-view').classList.remove('hidden');
+    }
+
+    function getActiveContext() {
+      for (const proj of state.projects) {
+        const sess = proj.sessions.find(s => s.id === state.activeSessionId);
+        if (sess) return { proj, sess };
+      }
+      return null;
+    }
+
+    function isProviderConfigured(providerKey) {
+      return Boolean(state.aiConfig[providerKey]?.key?.trim());
+    }
+
+    function updateProviderBadge() {
+      const count = ['ergo', 'claude', 'grok'].filter(isProviderConfigured).length;
+      const badge = document.getElementById('configured-providers-badge');
+      badge.textContent = `${count}/3 active`;
+      if (count === 0) {
+        badge.className = 'text-[10px] font-mono px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-400 border border-amber-500/20';
+      } else {
+        badge.className = 'text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20';
+      }
+    }
+
+    function populateModelSelect(selectEl, selectedModelId) {
+      const groups = [
+        { key: 'ergo', label: 'Amazon Ergo' },
+        { key: 'claude', label: 'Anthropic Claude' },
+        { key: 'grok', label: 'Grok / Composer' }
+      ];
+
+      selectEl.innerHTML = groups.map(g => {
+        const configured = isProviderConfigured(g.key);
+        const models = MODEL_CATALOG.filter(m => m.provider === g.key);
+        const options = models.map(m => {
+          const isSel = m.id === selectedModelId ? 'selected' : '';
+          const dis = !configured ? 'disabled' : '';
+          const suffix = !configured ? ' (No API Key)' : '';
+          return `<option value="${m.id}" ${isSel} ${dis}>${m.label}${suffix}</option>`;
+        }).join('');
+        return `<optgroup label="${g.label}">${options}</optgroup>`;
+      }).join('');
+    }
+
+    function showToast(msg) {
+      const banner = document.getElementById('toast-banner');
+      document.getElementById('toast-message').textContent = msg;
+      banner.classList.remove('hidden');
+    }
+
+    function hideToast() {
+      document.getElementById('toast-banner').classList.add('hidden');
+    }
+
+    // Render Sidebar Projects & Sessions
+    function renderSidebar() {
+      const container = document.getElementById('sidebar-tree');
+      container.innerHTML = '';
+
+      state.projects.forEach(proj => {
+        const activeSess = proj.sessions.find(s => s.status === 'running');
+        const projEl = document.createElement('div');
+        projEl.className = 'space-y-1.5';
+
+        projEl.innerHTML = `
+          <div class="px-2 py-1 flex items-center justify-between text-xs font-medium text-zinc-400">
+            <div class="flex items-center gap-1.5 min-w-0">
+              <svg class="w-3.5 h-3.5 text-zinc-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"/></svg>
+              <span class="truncate text-zinc-300">${proj.name}</span>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              ${activeSess ? `<span title="1 active session limit reached for this repo" class="text-[10px] font-mono px-1.5 py-0.2 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">1/1 active</span>` : `<span class="text-[10px] font-mono text-zinc-600">idle</span>`}
+              <button onclick="openNewSessionModal('${proj.id}')" title="New session in ${proj.name}" class="hover:text-emerald-400 text-zinc-400 px-1 cursor-pointer">+</button>
+            </div>
+          </div>
+          <div class="space-y-1 pl-2">
+            ${proj.sessions.map(sess => {
+              const isSelected = sess.id === state.activeSessionId;
+              const isRunning = sess.status === 'running';
+              const shortModel = sess.model.split('/')[1] || sess.model;
+              const cliPillClass = sess.agentCli === 'cursor-cli'
+                ? 'text-sky-400 bg-sky-500/10 border-sky-500/20'
+                : 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20';
+
+              return `
+                <button onclick="selectSession('${sess.id}')" class="w-full text-left px-2.5 py-2 rounded-lg text-xs transition flex items-center justify-between group cursor-pointer ${
+                  isSelected ? 'bg-surface-800 text-white border border-surface-700/80' : 'text-zinc-400 hover:bg-surface-800/50 hover:text-zinc-200'
+                }">
+                  <div class="min-w-0">
+                    <div class="flex items-center gap-2">
+                      <span class="w-2 h-2 rounded-full shrink-0 ${isRunning ? 'bg-emerald-400' : 'bg-zinc-600'}"></span>
+                      <span class="font-mono truncate">${sess.branch}</span>
+                    </div>
+                    <div class="pl-4 flex items-center gap-1.5 text-[10px] font-mono text-zinc-500 truncate mt-1">
+                      <span class="px-1 rounded border ${cliPillClass}">${sess.agentCli}</span>
+                      <span class="truncate">${shortModel}</span>
+                    </div>
+                  </div>
+                  <span class="text-[10px] shrink-0 ml-2 ${isRunning ? 'text-emerald-400 font-medium' : 'text-zinc-500'}">${isRunning ? 'active' : 'suspended'}</span>
+                </button>
+              `;
+            }).join('')}
+          </div>
+        `;
+        container.appendChild(projEl);
+      });
+    }
+
+    // Switch / Resume Session (Enforcing 1 active session per repo)
+    function selectSession(sessionId) {
+      hideToast();
+      state.activeSessionId = sessionId;
+      const ctx = getActiveContext();
+      if (!ctx) return;
+
+      if (ctx.sess.status === 'suspended') {
+        const existingActive = ctx.proj.sessions.find(s => s.status === 'running' && s.id !== ctx.sess.id);
+        if (existingActive) {
+          showToast(`Cannot resume "${ctx.sess.branch}" while "${existingActive.branch}" is active in ${ctx.proj.name}. Suspend the active session first.`);
+        } else {
+          ctx.sess.status = 'running';
+          ctx.sess.logs.push({
+            type: 'sys',
+            text: `[tmux: ${ctx.sess.id}] Resumed locked ${ctx.sess.agentCli} session on branch ${ctx.sess.branch}. Repo lock acquired.`
+          });
+        }
+      }
+
+      renderSidebar();
+      renderActiveSession();
+    }
+
+    // Change Model Mid-Session
+    function handleSessionModelChange() {
+      const ctx = getActiveContext();
+      if (!ctx) return;
+      const newModel = document.getElementById('session-model-select').value;
+      ctx.sess.model = newModel;
+      ctx.sess.logs.push({
+        type: 'sys',
+        text: `[${ctx.sess.agentCli}] Switched active model to ${newModel}`
+      });
+      renderSidebar();
+      renderActiveSession();
+    }
+
+    // Render Terminal & Topbar
+    function renderActiveSession() {
+      const ctx = getActiveContext();
+      if (!ctx) return;
+      const { proj, sess } = ctx;
+
+      document.getElementById('active-session-title').textContent = sess.branch;
+      document.getElementById('active-repo-badge').textContent = proj.name;
+      document.getElementById('tmux-id').textContent = sess.id;
+      document.getElementById('terminal-cwd').textContent = `${proj.localPath} (git: ${sess.branch})`;
+      document.getElementById('terminal-prompt-label').textContent = `${sess.agentCli}>`;
+
+      // Render Locked CLI Runtime Badge in Header
+      const cliLockBadge = document.getElementById('active-cli-lock-badge');
+      if (sess.agentCli === 'cursor-cli') {
+        cliLockBadge.className = 'text-[11px] font-mono px-2 py-0.5 rounded flex items-center gap-1 border bg-sky-500/10 text-sky-300 border-sky-500/30';
+      } else {
+        cliLockBadge.className = 'text-[11px] font-mono px-2 py-0.5 rounded flex items-center gap-1 border bg-emerald-500/10 text-emerald-300 border-emerald-500/30';
+      }
+      cliLockBadge.innerHTML = `
+        <svg class="w-3 h-3 opacity-80" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
+        <span>${sess.agentCli}</span>
+      `;
+
+      // Populate Header Model Selector
+      const modelSelect = document.getElementById('session-model-select');
+      populateModelSelect(modelSelect, sess.model);
+
+      // Render Target Servers Strip
+      const prodLink = document.getElementById('prod-server-link');
+      prodLink.textContent = proj.prodUrl || 'Not set';
+      prodLink.href = proj.prodUrl || '#';
+
+      const devContainer = document.getElementById('dev-server-container');
+      if (proj.devUrl) {
+        devContainer.innerHTML = `
+          <span class="text-zinc-500 font-medium">Dev Test Target:</span>
+          <a href="${escapeHtml(proj.devUrl)}" target="_blank" class="font-mono text-emerald-400 hover:underline">${escapeHtml(proj.devUrl)}</a>
+        `;
+      } else {
+        devContainer.innerHTML = `
+          <span class="text-zinc-500 font-medium">Dev Test Target:</span>
+          <span class="font-mono text-zinc-500 italic">None (Prod only)</span>
+        `;
+      }
+
+      const dot = document.getElementById('session-status-dot');
+      const pauseBtn = document.getElementById('pause-btn');
+      const ptyBadge = document.getElementById('pty-status-badge');
+      const termInput = document.getElementById('terminal-input');
+
+      if (sess.status === 'running') {
+        dot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-400 shrink-0 shadow-[0_0_8px_rgba(52,211,153,0.6)]';
+        pauseBtn.innerHTML = `<svg class="w-3.5 h-3.5 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 9v6m4-6v6m7-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg><span class="hidden sm:inline">Suspend</span>`;
+        ptyBadge.textContent = `WSS PTY (${sess.agentCli})`;
+        ptyBadge.className = 'text-emerald-500/80 shrink-0';
+        termInput.disabled = false;
+        termInput.placeholder = `Send prompt to ${sess.agentCli} (try: 'status', 'diff', 'test dev server')...`;
+      } else {
+        dot.className = 'w-2.5 h-2.5 rounded-full bg-zinc-500 shrink-0';
+        pauseBtn.innerHTML = `<svg class="w-3.5 h-3.5 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z"/></svg><span class="hidden sm:inline">Resume</span>`;
+        ptyBadge.textContent = 'Session Suspended (Read-Only Log)';
+        ptyBadge.className = 'text-amber-400/80 shrink-0';
+        termInput.disabled = true;
+        termInput.placeholder = "Session is suspended. Click 'Resume' to re-attach (requires no other active session in this repo)...";
+      }
+
+      const term = document.getElementById('terminal-output');
+      term.innerHTML = sess.logs.map(entry => {
+        if (entry.type === 'sys') {
+          return `<div class="text-zinc-500">${escapeHtml(entry.text)}</div>`;
+        }
+        if (entry.type === 'opencode') {
+          return `<div class="text-emerald-400 font-medium">● ${escapeHtml(entry.text)}</div>`;
+        }
+        if (entry.type === 'user') {
+          return `<div class="pt-1 text-white"><span class="text-emerald-400 font-semibold">${escapeHtml(sess.agentCli)}&gt;</span> ${escapeHtml(entry.text)}</div>`;
+        }
+        return `<div class="pl-3 border-l-2 border-surface-700 text-zinc-300 whitespace-pre-wrap">${escapeHtml(entry.text)}</div>`;
+      }).join('') + (sess.status === 'running' ? `<div class="inline-block w-2 h-4 bg-emerald-400 cursor-blink align-middle mt-1"></div>` : '');
+
+      term.scrollTop = term.scrollHeight;
+    }
+
+    // Suspend / Resume Toggle
+    function togglePauseSession() {
+      hideToast();
+      const ctx = getActiveContext();
+      if (!ctx) return;
+
+      if (ctx.sess.status === 'running') {
+        ctx.sess.status = 'suspended';
+        ctx.sess.logs.push({
+          type: 'sys',
+          text: `[tmux: ${ctx.sess.id}] Session suspended. Repository lock released for ${ctx.proj.name}.`
+        });
+      } else {
+        const existingActive = ctx.proj.sessions.find(s => s.status === 'running' && s.id !== ctx.sess.id);
+        if (existingActive) {
+          showToast(`Cannot resume "${ctx.sess.branch}": "${existingActive.branch}" is currently active in ${ctx.proj.name}. Only 1 active session is permitted per repo.`);
+          return;
+        }
+        ctx.sess.status = 'running';
+        ctx.sess.logs.push({
+          type: 'sys',
+          text: `[tmux: ${ctx.sess.id}] Resumed ${ctx.sess.agentCli} session in ${ctx.proj.localPath}.`
+        });
+      }
+      renderSidebar();
+      renderActiveSession();
+    }
+
+    // Simulated Terminal Input
+    function handleTerminalCommand(e) {
+      e.preventDefault();
+      const input = document.getElementById('terminal-input');
+      const cmd = input.value.trim();
+      if (!cmd) return;
+
+      const ctx = getActiveContext();
+      if (!ctx || ctx.sess.status !== 'running') return;
+
+      ctx.sess.logs.push({ type: 'user', text: cmd });
+      input.value = '';
+      renderActiveSession();
+
+      setTimeout(() => {
+        let reply = `[${ctx.sess.agentCli} • ${ctx.sess.model}] Modifying files in ${ctx.proj.localPath} for "${cmd}"...\n✓ Changes applied on branch ${ctx.sess.branch}.`;
+        if (cmd.toLowerCase() === 'status' || cmd.toLowerCase() === 'git status') {
+          reply = `On branch ${ctx.sess.branch}\nChanges ready to push via gh/git:\n  modified:   src/handlers/webhook.ts`;
+        } else if (cmd.toLowerCase().includes('test')) {
+          if (ctx.proj.devUrl) {
+            reply = `[${ctx.sess.agentCli} • ${ctx.sess.model}] Running verification requests against Development Server (${ctx.proj.devUrl})...\n✓ GET ${ctx.proj.devUrl}/health -> 200 OK (42ms)\n✓ Feature verified on dev environment.`;
+          } else {
+            reply = `No Development Server configured for ${ctx.proj.name}. Production target is ${ctx.proj.prodUrl}.`;
+          }
+        }
+        ctx.sess.logs.push({ type: 'agent', text: reply });
+        renderActiveSession();
+      }, 400);
+    }
+
+    // ==================== AI CONFIG MODAL LOGIC ====================
+    function openAiConfigModal() {
+      document.getElementById('key-ergo').value = state.aiConfig.ergo.key;
+      document.getElementById('region-ergo').value = state.aiConfig.ergo.region;
+      document.getElementById('key-claude').value = state.aiConfig.claude.key;
+      document.getElementById('key-grok').value = state.aiConfig.grok.key;
+      document.getElementById('endpoint-grok').value = state.aiConfig.grok.endpoint;
+
+      refreshAiConfigBadges();
+      populateModelSelect(document.getElementById('default-model-select'), state.aiConfig.defaultModel);
+      document.getElementById('ai-config-modal').classList.remove('hidden');
+    }
+
+    function refreshAiConfigBadges() {
+      const providers = [
+        { key: 'ergo', inputId: 'key-ergo' },
+        { key: 'claude', inputId: 'key-claude' },
+        { key: 'grok', inputId: 'key-grok' }
+      ];
+      providers.forEach(p => {
+        const hasVal = Boolean(document.getElementById(p.inputId).value.trim());
+        const dot = document.getElementById(`status-dot-${p.key}`);
+        const badge = document.getElementById(`badge-${p.key}`);
+        if (hasVal) {
+          dot.className = 'w-2 h-2 rounded-full bg-emerald-400';
+          badge.textContent = 'Configured';
+          badge.className = 'text-[11px] font-mono text-emerald-400';
+        } else {
+          dot.className = 'w-2 h-2 rounded-full bg-zinc-600';
+          badge.textContent = 'Missing Key';
+          badge.className = 'text-[11px] font-mono text-zinc-500';
+        }
+      });
+    }
+
+    function toggleSecretVisibility(inputId, btn) {
+      const input = document.getElementById(inputId);
+      if (input.type === 'password') {
+        input.type = 'text';
+        btn.textContent = 'HIDE';
+      } else {
+        input.type = 'password';
+        btn.textContent = 'SHOW';
+      }
+    }
+
+    function saveAiConfig(e) {
+      e.preventDefault();
+      state.aiConfig.ergo.key = document.getElementById('key-ergo').value.trim();
+      state.aiConfig.ergo.region = document.getElementById('region-ergo').value.trim() || 'us-east-1';
+      state.aiConfig.claude.key = document.getElementById('key-claude').value.trim();
+      state.aiConfig.grok.key = document.getElementById('key-grok').value.trim();
+      state.aiConfig.grok.endpoint = document.getElementById('endpoint-grok').value.trim() || 'https://api.x.ai/v1';
+
+      const chosenDefault = document.getElementById('default-model-select').value;
+      if (chosenDefault) {
+        state.aiConfig.defaultModel = chosenDefault;
+      }
+
+      updateProviderBadge();
+      const ctx = getActiveContext();
+      if (ctx) {
+        ctx.sess.logs.push({
+          type: 'sys',
+          text: `[credentials] Synced provider API keys (${['ergo', 'claude', 'grok'].filter(isProviderConfigured).length}/3 active) to agent environment.`
+        });
+      }
+
+      closeModals();
+      renderActiveSession();
+    }
+
+    // ==================== CLONE REPO MODAL (VIA HOST GH CLI) ====================
+    function openAddRepoModal() {
+      document.getElementById('clone-prod-url').value = 'https://app.acme.dev';
+      document.getElementById('clone-dev-url').value = '';
+      const list = document.getElementById('available-repos-list');
+      if (state.unclonedRepos.length === 0) {
+        list.innerHTML = `<div class="text-xs text-zinc-500 py-4 text-center">All available repositories are already cloned!</div>`;
+      } else {
+        list.innerHTML = state.unclonedRepos.map((repo, idx) => `
+          <div class="p-3 rounded-lg bg-surface-950 border border-surface-800 flex items-center justify-between">
+            <div>
+              <div class="text-xs font-semibold text-white">${repo.name}</div>
+              <div class="text-[11px] text-zinc-400">${repo.desc} • <span class="text-zinc-500">${repo.lang}</span></div>
+            </div>
+            <button onclick="cloneRepo(${idx})" class="px-3 py-1.5 text-xs font-medium rounded bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer">
+              Clone
+            </button>
+          </div>
+        `).join('');
+      }
+      document.getElementById('add-repo-modal').classList.remove('hidden');
+    }
+
+    function cloneRepo(idx) {
+      const prodUrl = document.getElementById('clone-prod-url').value.trim() || 'https://prod.example.com';
+      const devUrl = document.getElementById('clone-dev-url').value.trim();
+      const repo = state.unclonedRepos.splice(idx, 1)[0];
+      const shortName = repo.name.split('/')[1];
+      const newSessId = 'sess_' + Math.random().toString(16).slice(2, 7);
+
+      state.projects.push({
+        id: 'proj-' + Date.now(),
+        name: repo.name,
+        localPath: `/var/lib/cloud-agent/repos/${shortName}`,
+        prodUrl,
+        devUrl,
+        sessions: [
+          {
+            id: newSessId,
+            branch: 'main',
+            agentCli: 'opencode',
+            model: state.aiConfig.defaultModel,
+            status: 'running',
+            logs: [
+              { type: 'sys', text: `[gh] gh repo clone ${repo.name} /var/lib/cloud-agent/repos/${shortName}` },
+              { type: 'sys', text: `[model] Active provider: ${state.aiConfig.defaultModel} | runtime locked: opencode` },
+              { type: 'sys', text: `[env] PROD_SERVER_URL=${prodUrl} | DEV_SERVER_URL=${devUrl || '(none)'}` },
+              { type: 'opencode', text: `opencode initialized on branch main. Ready.` }
+            ]
+          }
+        ]
+      });
+
+      state.activeSessionId = newSessId;
+      hideToast();
+      closeModals();
+      renderSidebar();
+      renderActiveSession();
+    }
+
+    // ==================== TARGET SERVERS MODAL ====================
+    function openProjectSettingsModal() {
+      const ctx = getActiveContext();
+      if (!ctx) return;
+      document.getElementById('settings-repo-name').textContent = ctx.proj.name;
+      document.getElementById('edit-prod-url').value = ctx.proj.prodUrl;
+      document.getElementById('edit-dev-url').value = ctx.proj.devUrl || '';
+      document.getElementById('project-settings-modal').classList.remove('hidden');
+    }
+
+    function saveProjectServers(e) {
+      e.preventDefault();
+      const ctx = getActiveContext();
+      if (!ctx) return;
+      ctx.proj.prodUrl = document.getElementById('edit-prod-url').value.trim();
+      ctx.proj.devUrl = document.getElementById('edit-dev-url').value.trim();
+      ctx.sess.logs.push({
+        type: 'sys',
+        text: `[config] Updated target servers -> Prod: ${ctx.proj.prodUrl} | Dev: ${ctx.proj.devUrl || '(none)'}`
+      });
+      closeModals();
+      renderActiveSession();
+    }
+
+    // ==================== NEW SESSION MODAL & CLI TOGGLE ====================
+    function selectNewSessionCli(cli) {
+      state.selectedNewSessionCli = cli;
+      const openBtn = document.getElementById('toggle-cli-opencode');
+      const cursorBtn = document.getElementById('toggle-cli-cursor');
+
+      if (cli === 'opencode') {
+        openBtn.className = 'py-2 px-3 rounded-md text-xs font-mono font-medium transition flex items-center justify-center gap-1.5 cursor-pointer bg-emerald-600/20 text-emerald-300 border border-emerald-500/40';
+        openBtn.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-400"></span>opencode`;
+        cursorBtn.className = 'py-2 px-3 rounded-md text-xs font-mono font-medium transition flex items-center justify-center gap-1.5 cursor-pointer text-zinc-400 hover:text-zinc-200 border border-transparent';
+        cursorBtn.innerHTML = `<span class="w-2 h-2 rounded-full bg-zinc-600"></span>cursor-cli`;
+      } else {
+        cursorBtn.className = 'py-2 px-3 rounded-md text-xs font-mono font-medium transition flex items-center justify-center gap-1.5 cursor-pointer bg-sky-600/20 text-sky-300 border border-sky-500/40';
+        cursorBtn.innerHTML = `<span class="w-2 h-2 rounded-full bg-sky-400"></span>cursor-cli`;
+        openBtn.className = 'py-2 px-3 rounded-md text-xs font-mono font-medium transition flex items-center justify-center gap-1.5 cursor-pointer text-zinc-400 hover:text-zinc-200 border border-transparent';
+        openBtn.innerHTML = `<span class="w-2 h-2 rounded-full bg-zinc-600"></span>opencode`;
+      }
+    }
+
+    function openNewSessionModal(preselectProjId) {
+      const select = document.getElementById('new-session-repo');
+      select.innerHTML = state.projects.map(p =>
+        `<option value="${p.id}" ${p.id === preselectProjId ? 'selected' : ''}>${p.name}</option>`
+      ).join('');
+      document.getElementById('new-session-branch').value = '';
+      selectNewSessionCli('opencode');
+      populateModelSelect(document.getElementById('new-session-model'), state.aiConfig.defaultModel);
+      checkNewSessionRepoLock();
+      document.getElementById('new-session-modal').classList.remove('hidden');
+    }
+
+    function checkNewSessionRepoLock() {
+      const projId = document.getElementById('new-session-repo').value;
+      const proj = state.projects.find(p => p.id === projId);
+      const warning = document.getElementById('repo-locked-warning');
+      const btn = document.getElementById('launch-session-btn');
+
+      if (!proj) return;
+      const activeSess = proj.sessions.find(s => s.status === 'running');
+      if (activeSess) {
+        document.getElementById('locked-session-name').textContent = activeSess.branch;
+        warning.classList.remove('hidden');
+        btn.textContent = 'Suspend Active & Start New';
+      } else {
+        warning.classList.add('hidden');
+        btn.textContent = 'Start Session';
+      }
+    }
+
+    function createNewSession(e) {
+      e.preventDefault();
+      const projId = document.getElementById('new-session-repo').value;
+      const branch = document.getElementById('new-session-branch').value.trim();
+      const selectedModel = document.getElementById('new-session-model').value || state.aiConfig.defaultModel;
+      const chosenCli = state.selectedNewSessionCli;
+      const proj = state.projects.find(p => p.id === projId);
+      if (!proj || !branch) return;
+
+      proj.sessions.forEach(s => {
+        if (s.status === 'running') {
+          s.status = 'suspended';
+          s.logs.push({
+            type: 'sys',
+            text: `[system] Automatically suspended because new session '${branch}' acquired the repository lock.`
+          });
+        }
+      });
+
+      const newSessId = 'sess_' + Math.random().toString(16).slice(2, 7);
+      proj.sessions.unshift({
+        id: newSessId,
+        branch: branch,
+        agentCli: chosenCli,
+        model: selectedModel,
+        status: 'running',
+        logs: [
+          { type: 'sys', text: `[git] Checked out branch '${branch}' in ${proj.localPath}` },
+          { type: 'sys', text: `[runtime] Locked agent CLI runtime to '${chosenCli}' (cannot be changed for this session)` },
+          { type: 'sys', text: `[model] Active provider: ${selectedModel} | gh CLI: ready` },
+          { type: 'sys', text: `[tmux: ${newSessId}] Started native ${chosenCli} session (1/1 active lock acquired)` },
+          { type: 'opencode', text: `${chosenCli} ready in ${proj.localPath}. Target dev server: ${proj.devUrl || 'None (Prod: ' + proj.prodUrl + ')'}` }
+        ]
+      });
+
+      state.activeSessionId = newSessId;
+      hideToast();
+      closeModals();
+      renderSidebar();
+      renderActiveSession();
+    }
+
+    function closeModals() {
+      document.getElementById('ai-config-modal').classList.add('hidden');
+      document.getElementById('add-repo-modal').classList.add('hidden');
+      document.getElementById('new-session-modal').classList.add('hidden');
+      document.getElementById('project-settings-modal').classList.add('hidden');
+    }
+
+    function escapeHtml(str) {
+      return str.replace(/[&<>"']/g, m => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[m]));
+    }
+  </script>
+</body>
+</html>
