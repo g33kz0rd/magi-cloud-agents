@@ -166,11 +166,9 @@
         <button type="button" id="pick-opencode" class="py-2 rounded-md text-xs font-mono border">opencode</button>
         <button type="button" id="pick-cursor" class="py-2 rounded-md text-xs font-mono border">cursor-cli</button>
       </div>
-      <p class="text-[11px] text-zinc-500">The CLI is locked for the life of the session. cursor-cli launches the Grok / Cursor agent.</p>
-      <input id="session-branch" required placeholder="feat/example" class="w-full bg-surface-950 border border-surface-700 rounded-lg px-3 py-2 text-sm font-mono" />
+      <p class="text-[11px] text-zinc-500">One session runs per repo. The prompt is sent straight to the agent.</p>
+      <textarea id="session-prompt" required rows="6" placeholder="What should the agent do?" class="w-full bg-surface-950 border border-surface-700 rounded-lg px-3 py-2 text-sm"></textarea>
       <select id="session-model" class="w-full bg-surface-950 border border-surface-700 rounded-lg px-3 py-2 text-xs font-mono text-emerald-400"></select>
-      <textarea id="session-plan" rows="5" placeholder="Optional plan markdown. Saved as .opencode/PLAN.md" class="w-full bg-surface-950 border border-surface-700 rounded-lg px-3 py-2 text-xs font-mono"></textarea>
-      <textarea id="session-mockup" rows="3" placeholder="Optional HTML mockup" class="w-full bg-surface-950 border border-surface-700 rounded-lg px-3 py-2 text-xs font-mono"></textarea>
       <div class="flex justify-end gap-2"><button type="button" data-close class="px-3 py-1.5 text-xs rounded-lg bg-surface-800">Cancel</button><button id="launch-btn" class="px-4 py-1.5 text-xs rounded-lg bg-emerald-600 text-white">Start</button></div>
     </form>
   </div>
@@ -490,32 +488,32 @@
       paintCli();
       fillModels(document.getElementById("session-model"), state.providers?.default_model || "");
       document.getElementById("session-modal").classList.remove("hidden");
-      const selected = ready.find((repo) => repo.slug === document.getElementById("session-repo").value);
-      const warning = document.getElementById("lock-warning");
-      if (selected?.locked) { warning.textContent = `Starting this session suspends the active session on ${selected.slug}.`; warning.classList.remove("hidden"); }
-      else warning.classList.add("hidden");
+      paintSessionLock();
     });
-    document.getElementById("session-repo").addEventListener("change", () => {
+    function paintSessionLock() {
       const selected = state.repos.find((repo) => repo.slug === document.getElementById("session-repo").value);
       const warning = document.getElementById("lock-warning");
+      const launch = document.getElementById("launch-btn");
       if (selected?.locked) {
-        warning.textContent = `Starting this session suspends the active session on ${selected.slug}.`;
+        warning.textContent = `A session is already running on ${selected.slug}. Suspend it before opening another.`;
         warning.classList.remove("hidden");
-      } else warning.classList.add("hidden");
-    });
+        launch.disabled = true;
+      } else {
+        warning.classList.add("hidden");
+        launch.disabled = false;
+      }
+    }
+    document.getElementById("session-repo").addEventListener("change", paintSessionLock);
     document.getElementById("session-form").addEventListener("submit", async (event) => {
       event.preventDefault();
       const body = {
         repo: document.getElementById("session-repo").value,
-        branch: document.getElementById("session-branch").value,
         agent_cli: state.cli,
         model: document.getElementById("session-model").value,
-        plan_md: document.getElementById("session-plan").value,
-        mockup_html: document.getElementById("session-mockup").value,
+        prompt: document.getElementById("session-prompt").value,
       };
       try {
-        const path = body.plan_md.trim() ? "/api/sessions/execute-plan" : "/api/sessions";
-        const created = await api(path, { method: "POST", body });
+        const created = await api("/api/sessions", { method: "POST", body });
         state.activeId = created.session_id;
         localStorage.setItem("ca-session", state.activeId);
         if (created.suspended?.length) toast(`Suspended ${created.suspended.join(", ")}.`);

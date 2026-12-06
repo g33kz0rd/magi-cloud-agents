@@ -8,6 +8,7 @@ import { config } from "./context.js";
 import { db } from "./db.js";
 import { HttpError } from "./errors.js";
 import { ignorePlanDir } from "./git.js";
+import { run } from "./proc.js";
 import { assertModelAllowed, providerEnv } from "./providers.js";
 import { findRepo, type RepoRow } from "./repos.js";
 import { capturePane, isPaneStopped, paneState, sendKeys, shellQuote, signalPane, tmuxHas, tmuxKill, tmuxNew } from "./tmux.js";
@@ -33,6 +34,7 @@ export interface StartInput {
   model?: string | null;
   plan_md?: string | null;
   mockup_html?: string | null;
+  prompt?: string | null;
 }
 
 let poller: NodeJS.Timeout | null = null;
@@ -44,7 +46,7 @@ export async function executePlan(input: StartInput): Promise<{
   suspended: string[];
 }> {
   if (!input.plan_md?.trim()) throw new HttpError(400, "plan_md is required");
-  return startSession(input, true);
+  return startSession(input, { mode: "plan" });
 }
 
 export async function createSession(input: StartInput): Promise<{
@@ -53,10 +55,15 @@ export async function createSession(input: StartInput): Promise<{
   agent_cli: AgentCli;
   suspended: string[];
 }> {
-  return startSession(input, false);
+  const prompt = input.prompt?.trim() || "";
+  if (!prompt) throw new HttpError(400, "prompt is required");
+  return startSession(input, { mode: "prompt", prompt });
 }
 
-async function startSession(input: StartInput, withPlan: boolean): Promise<{
+async function startSession(
+  input: StartInput,
+  kind: { mode: "plan" } | { mode: "prompt"; prompt: string },
+): Promise<{
   session_id: string;
   branch: string;
   agent_cli: AgentCli;
@@ -69,9 +76,20 @@ async function startSession(input: StartInput, withPlan: boolean): Promise<{
   const cli: AgentCli = input.agent_cli === "cursor-cli" ? "cursor-cli" : "opencode";
   const model = assertModelAllowed(input.model);
   const id = `sess_${randomBytes(4).toString("hex")}`;
-  const branch = input.branch?.trim() || `plan/${id}`;
+  const branch = input.branch?.trim() || (kind.mode === "plan" ? `plan/${id}` : await currentBranch(repo.local_path));
   if (!validBranch(branch)) throw new HttpError(400, "Invalid branch name");
-  const suspended = await suspendOthers(repo.id);
+  if (kind.mode === "prompt") {
+    const running = db()
+      .prepare("SELECT branch FROM agent_sessions WHERE repo_id = ? AND state = 'working' LIMIT 1")
+      .get(repo.id) as { branch: string } | undefined;
+    if (running) {
+      throw new HttpError(
+        409,
+        `A session is already running on ${repo.slug} (${running.branch}). Suspend it before opening another.`,
+      );
+    }
+  }
+  const suspended = kind.mode === "plan" ? await suspendOthers(repo.id) : [];
   const now = new Date().toISOString();
   db()
     .prepare(
@@ -82,9 +100,9 @@ async function startSession(input: StartInput, withPlan: boolean): Promise<{
     .run(id, repo.id, branch, cli, model, id, now, now);
 
   try {
-    if (withPlan) writePlan(repo.local_path, input.plan_md || "", input.mockup_html || "");
+    if (kind.mode === "plan") writePlan(repo.local_path, input.plan_md || "", input.mockup_html || "");
     else ignorePlanDir(repo.local_path);
-    await launch(repo, id, branch, cli, model, withPlan);
+    await launch(repo, id, branch, cli, model, kind.mode === "plan", kind.mode === "prompt" ? kind.prompt : "");
   } catch (err) {
     const message = err instanceof Error ? err.message : "failed to start session";
     setState(id, "error", message);
@@ -110,6 +128,7 @@ async function launch(
   cli: AgentCli,
   model: string,
   withPlan: boolean,
+  userPrompt = "",
 ): Promise<void> {
   const command = await resolvedCommand(cli, model);
   const dir = path.join(config().dataDir, "sessions", id);
@@ -158,8 +177,8 @@ exec "$AGENT_BIN" ${argLine}
 `;
   fs.writeFileSync(script, body, { mode: 0o700 });
   await tmuxNew(id, repo.local_path, script);
-  if (!withPlan) return;
-  const prompt = planPrompt(repo);
+  const prompt = withPlan ? planPrompt(repo) : userPrompt.trim();
+  if (!prompt) return;
   fs.writeFileSync(path.join(dir, "prompt.txt"), prompt, { mode: 0o600 });
   const timer = setTimeout(() => {
     void sendKeys(id, prompt).catch((err) => {
@@ -167,6 +186,13 @@ exec "$AGENT_BIN" ${argLine}
     });
   }, 2500);
   timer.unref?.();
+}
+
+async function currentBranch(dir: string): Promise<string> {
+  const result = await run("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: dir, timeoutMs: 15_000 });
+  const name = result.stdout.trim();
+  if (result.code === 0 && name && name !== "HEAD" && validBranch(name)) return name;
+  return "master";
 }
 
 function planPrompt(repo: RepoRow): string {
