@@ -59,8 +59,8 @@ The MCP server exposes 6 tools strictly separated into **Tier 1 (Asynchronous Mu
 *Behavior:* These tools validate inputs, enqueue the background task on the host daemon, and **immediately return an `OK` acknowledgment** without blocking for completion.
 
 1. **`add_repo`**
-   * **Inputs:** `repo` (`owner/name` or HTTPS URL). `prod_url` and `dev_url` are both optional.
-   * **Action:** Queues a background `gh repo clone <repo> /var/lib/cloud-agent/repos/<owner>/<repo>` on the host. The clone needs only the repository. When a production or development URL is supplied, it is stored with the repository in SQLite.
+   * **Inputs:** `repo` (`owner/name` or HTTPS URL).
+   * **Action:** Queues a background `gh repo clone <repo> /var/lib/cloud-agent/repos/<owner>/<repo>` on the host. The clone needs only the repository.
    * **Response:** Immediate `{ "status": "OK", "accepted": true, "job_id": "..." }`.
 
 2. **`execute_plan`**
@@ -76,11 +76,15 @@ The MCP server exposes 6 tools strictly separated into **Tier 1 (Asynchronous Mu
 
 3. **`get_all_repos`**
    * **Inputs:** None.
-   * **Returns:** List of all registered repositories, their `prod_url` / `dev_url`, clone status, and whether an active session currently holds the repo lock.
+   * **Returns:** List of all registered repositories, clone status, and whether an active session currently holds the repo lock. Production and development URLs are omitted.
 
 4. **`get_repo_info`**
    * **Inputs:** `repo` (slug or ID).
-   * **Returns:** Detailed repository metadata, target servers, active lock info, and the full list of associated sessions (including each session's locked `agent_cli` runtime and status).
+   * **Returns:** Detailed repository metadata, active lock info, and the full list of associated sessions (including each session's locked `agent_cli` runtime and status). Production and development URLs are omitted.
+
+4b. **`get_version`**
+   * **Inputs:** None.
+   * **Returns:** The running cloud-agent version. The same payload is public at `GET /version` and is shown on the login page.
 
 5. **`get_repo_status`**
    * **Inputs:** `repo` (slug or ID).
@@ -110,9 +114,10 @@ The MCP server exposes 6 tools strictly separated into **Tier 1 (Asynchronous Mu
 * **Encryption at Rest:** Provider API keys are encrypted in SQLite using `AES-256-GCM` derived from a `MASTER_ENCRYPTION_KEY` stored in the host `.env` file.
 * **Dynamic Model Gating & Injection:** Only models with configured keys are selectable; credentials and model flags are injected directly into each `tmux` session environment.
 
-### C. Project Configuration (Prod & Dev Servers)
+### C. Repository info
 * **No Local Server Spawning:** Sessions modify repository files directly on disk without starting local dev servers or containers.
-* **Target Environments:** A project may store a **Production Server URL** and a **Development Server URL**. When present they are injected as `PROD_SERVER_URL` and `DEV_SERVER_URL` so the agent knows where to run verification checks. Neither URL is required to clone or use a repository.
+* **No target URLs:** Repository info does not include a production URL or a development URL. The served UI is `web/index.html`.
+* **Version:** `VERSION` is shown on the login page and returned by public `GET /version`.
 
 ### D. Resumable Sessions & Single-Active-Session Lock
 * **Persistence via `tmux`:** Every session runs inside a detached `tmux` session (`tmux new-session -d -s sess_<id> -c <repo_path> "<agent_cli>"`).

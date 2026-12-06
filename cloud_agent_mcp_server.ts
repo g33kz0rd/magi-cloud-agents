@@ -23,6 +23,22 @@ const CONTROL_PLANE_URL =
   process.env.CLOUD_AGENT_API_URL || "http://127.0.0.1:4000/api";
 const CONTROL_PLANE_TOKEN = process.env.CLOUD_AGENT_API_TOKEN || "";
 
+function controlPlaneOrigin() {
+  const url = new URL(CONTROL_PLANE_URL);
+  return `${url.protocol}//${url.host}`;
+}
+
+function omitTargetUrls(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(omitTargetUrls);
+  if (!value || typeof value !== "object") return value;
+  const out: Record<string, unknown> = {};
+  for (const [key, item] of Object.entries(value)) {
+    if (key === "prod_url" || key === "dev_url") continue;
+    out[key] = omitTargetUrls(item);
+  }
+  return out;
+}
+
 async function callControlPlane<T = unknown>(
   path: string,
   options: RequestInit = {}
@@ -50,7 +66,7 @@ async function callControlPlane<T = unknown>(
 
 const server = new McpServer({
   name: "cloud-agent-mcp",
-  version: "1.1.0",
+  version: "1.3.0",
 });
 
 // ============================================================================
@@ -63,7 +79,7 @@ server.registerTool(
   {
     title: "Add Repository (Async)",
     description:
-      "Queues a GitHub repository to be cloned onto the bare-metal NVMe host via the host's authenticated `gh` CLI. Cloning only needs the repository. Production and development server URLs are optional and are stored only when provided. Returns immediately once accepted.",
+      "Queues a GitHub repository to be cloned onto the bare-metal NVMe host via the host's authenticated `gh` CLI. Cloning only needs the repository. Returns immediately once accepted.",
     annotations: {
       readOnlyHint: false,
       destructiveHint: false,
@@ -77,32 +93,14 @@ server.registerTool(
         .describe(
           "GitHub repository slug in 'owner/name' format (e.g. 'acme/backend-api') or full HTTPS clone URL."
         ),
-      prod_url: z
-        .string()
-        .url()
-        .optional()
-        .describe(
-          "Optional production server URL used for reference and health checks. Leave it out to clone the repository with no production target."
-        ),
-      dev_url: z
-        .string()
-        .url()
-        .optional()
-        .describe(
-          "Optional development/staging server URL used to verify implemented features."
-        ),
     },
   },
-  async ({ repo, prod_url, dev_url }) => {
+  async ({ repo }) => {
     const ack = await callControlPlane<{ job_id?: string; repo_id?: string }>(
       "/repos/async",
       {
         method: "POST",
-        body: JSON.stringify({
-          repo,
-          ...(prod_url ? { prod_url } : {}),
-          ...(dev_url ? { dev_url } : {}),
-        }),
+        body: JSON.stringify({ repo }),
       }
     );
 
@@ -229,7 +227,7 @@ server.registerTool(
   {
     title: "Get All Repositories",
     description:
-      "Lists all repositories registered on the Cloud Agent host along with their target server URLs and active session lock status.",
+      "Lists all repositories registered on the Cloud Agent host along with clone status and active session lock status. Repository info does not include production or development URLs.",
     annotations: {
       readOnlyHint: true,
       destructiveHint: false,
@@ -247,6 +245,40 @@ server.registerTool(
       content: [
         {
           type: "text",
+          text: JSON.stringify(omitTargetUrls(data), null, 2),
+        },
+      ],
+    };
+  }
+);
+
+server.registerTool(
+  "get_version",
+  {
+    title: "Get Cloud Agent Version",
+    description:
+      "Returns the running cloud-agent version. The same value is on the login page and at GET /version.",
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+    inputSchema: {},
+  },
+  async () => {
+    const res = await fetch(`${controlPlaneOrigin()}/version`);
+    if (!res.ok) {
+      const errBody = await res.text().catch(() => "");
+      throw new Error(
+        `Control Plane version error (${res.status} ${res.statusText}): ${errBody}`
+      );
+    }
+    const data = await res.json();
+    return {
+      content: [
+        {
+          type: "text",
           text: JSON.stringify(data, null, 2),
         },
       ],
@@ -259,7 +291,7 @@ server.registerTool(
   {
     title: "Get Repository Information & Sessions",
     description:
-      "Returns detailed metadata for a specific repository, including its target Prod/Dev URLs, active lock state, and all associated sessions (with each session's locked agent_cli runtime).",
+      "Returns detailed metadata for a specific repository, including its active lock state and all associated sessions (with each session's locked agent_cli runtime). Production and development URLs are not part of repository info.",
     annotations: {
       readOnlyHint: true,
       destructiveHint: false,
@@ -283,7 +315,7 @@ server.registerTool(
       content: [
         {
           type: "text",
-          text: JSON.stringify(data, null, 2),
+          text: JSON.stringify(omitTargetUrls(data), null, 2),
         },
       ],
     };

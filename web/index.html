@@ -1,0 +1,530 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cloud Agent</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/xterm@5.3.0/css/xterm.min.css" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          fontFamily: { sans: ["Inter", "sans-serif"], mono: ["JetBrains Mono", "monospace"] },
+          colors: { surface: { 950: "#09090b", 900: "#111114", 850: "#18181c", 800: "#222228", 700: "#2e2e36" } },
+        },
+      },
+    };
+  </script>
+  <style>
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-thumb { background: #2e2e36; border-radius: 3px; }
+    #terminal .xterm { height: 100%; padding: 8px; }
+  </style>
+</head>
+<body class="bg-surface-950 text-zinc-200 font-sans antialiased h-screen overflow-hidden">
+  <div id="login-view" class="h-full w-full flex items-center justify-center p-6">
+    <div class="max-w-md w-full bg-surface-900 border border-surface-700 rounded-2xl p-8 shadow-2xl">
+      <div class="flex items-center gap-3 mb-6">
+        <div class="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400 font-mono font-bold">&gt;_</div>
+        <div>
+          <h1 class="text-lg font-semibold text-white">Cloud Agent Host</h1>
+          <p class="text-xs text-zinc-400 font-mono">artaban · opencode + cursor/grok</p>
+          <p id="login-version" class="text-[11px] font-mono text-zinc-500 mt-1">1.3.0</p>
+        </div>
+      </div>
+      <p class="text-sm text-zinc-400 mb-4">Signed in only as <span id="allowed-email" class="font-mono text-emerald-400">im.geekah@gmail.com</span>.</p>
+      <p id="login-error" class="hidden mb-4 text-xs text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-lg px-3 py-2"></p>
+      <a id="google-login" href="/auth/google" class="w-full py-2.5 px-4 bg-white hover:bg-zinc-200 text-zinc-950 font-medium text-sm rounded-lg flex items-center justify-center gap-2">Continue with Google</a>
+      <p id="google-hint" class="hidden mt-3 text-xs text-zinc-500">Google OAuth needs a client id and an https redirect URL. Until then, use the one-time host setup token.</p>
+      <form id="setup-form" class="mt-5 space-y-2">
+        <label class="block text-xs text-zinc-400" for="setup-token">Host setup token</label>
+        <input id="setup-token" autocomplete="off" class="w-full bg-surface-950 border border-surface-700 rounded-lg px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-emerald-500" placeholder="from /var/lib/cloud-agent/setup-token" />
+        <button class="w-full py-2 text-xs font-medium rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white" type="submit">Sign in with setup token</button>
+      </form>
+    </div>
+  </div>
+
+  <div id="app-view" class="hidden h-full w-full flex">
+    <aside class="w-80 bg-surface-900 border-r border-surface-800 flex flex-col shrink-0">
+      <div class="h-14 px-4 border-b border-surface-800 flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <div class="w-7 h-7 rounded-lg bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400 font-mono text-xs font-bold">&gt;_</div>
+          <span class="font-semibold text-sm text-white">Cloud Agent</span>
+        </div>
+        <button id="add-repo-btn" class="px-2 py-1 rounded-md bg-surface-800 hover:bg-surface-700 text-zinc-300 text-xs">+ Repo</button>
+      </div>
+      <div id="sidebar-tree" class="flex-1 overflow-y-auto p-3 space-y-4"></div>
+      <div class="p-3 border-t border-surface-800 space-y-3 text-[11px] font-mono text-zinc-400">
+        <button id="open-ai" class="w-full px-3 py-2 rounded-lg bg-surface-850 border border-surface-700 flex items-center justify-between text-xs">
+          <span class="text-zinc-200">API Keys & Models</span>
+          <span id="provider-badge" class="text-emerald-400">0/3</span>
+        </button>
+        <div class="flex justify-between"><span>Memory</span><span id="ram-stat">—</span></div>
+        <div class="h-1.5 bg-surface-800 rounded-full overflow-hidden"><div id="ram-bar" class="h-full bg-emerald-500/80" style="width:0%"></div></div>
+        <div class="flex justify-between"><span id="disk-label">Disk</span><span id="disk-stat">—</span></div>
+        <div class="flex justify-between"><span>gh</span><span id="gh-stat">—</span></div>
+        <div class="flex justify-between"><span>opencode</span><span id="opencode-stat" class="truncate max-w-[11rem]">—</span></div>
+        <div class="flex justify-between"><span>cursor/grok</span><span id="cursor-stat" class="truncate max-w-[11rem]">—</span></div>
+        <div class="flex justify-between"><span>version</span><a id="sidebar-version" href="/version" class="text-zinc-300 hover:text-emerald-400">1.3.0</a></div>
+        <div class="pt-2 border-t border-surface-800 flex items-center justify-between">
+          <span id="user-email" class="truncate text-zinc-300"></span>
+          <button id="logout" class="text-zinc-500 hover:text-zinc-300 shrink-0 ml-2">Sign out</button>
+        </div>
+      </div>
+    </aside>
+
+    <main class="flex-1 flex flex-col min-w-0">
+      <header class="h-14 px-5 border-b border-surface-800 flex items-center justify-between gap-3">
+        <div class="min-w-0">
+          <div class="flex items-center gap-2 min-w-0">
+            <span id="status-dot" class="w-2.5 h-2.5 rounded-full bg-zinc-600 shrink-0"></span>
+            <h2 id="session-title" class="text-sm font-semibold text-white truncate">No session</h2>
+            <span id="repo-badge" class="hidden text-[11px] font-mono px-2 py-0.5 rounded bg-surface-800 text-zinc-400 border border-surface-700"></span>
+            <span id="cli-badge" class="hidden text-[11px] font-mono px-2 py-0.5 rounded border"></span>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <select id="model-select" class="bg-surface-900 border border-surface-700 rounded-md text-xs font-mono text-emerald-400 px-2 py-1"></select>
+          <button id="pause-btn" class="px-2.5 py-1.5 text-xs rounded-md bg-surface-800 border border-surface-700">Suspend</button>
+          <button id="new-session-btn" class="px-3 py-1.5 text-xs rounded-md bg-emerald-600 hover:bg-emerald-500 text-white">New Session</button>
+        </div>
+      </header>
+      <div class="px-5 py-2 border-b border-surface-800 flex items-center justify-end text-xs">
+        <span id="tmux-label" class="font-mono text-zinc-500"></span>
+      </div>
+      <div id="toast" class="hidden mx-4 mt-3 px-4 py-2 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs"></div>
+      <div class="flex-1 p-4 min-h-0">
+        <div class="h-full bg-[#0c0c0e] border border-surface-800 rounded-xl overflow-hidden flex flex-col">
+          <div class="h-8 px-4 border-b border-surface-800 flex items-center justify-between text-[11px] font-mono text-zinc-500">
+            <span id="cwd-label" class="truncate">Select a session to attach its tmux pane</span>
+            <span id="pty-badge">disconnected</span>
+          </div>
+          <div id="terminal" class="flex-1 min-h-0"></div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <div id="ai-modal" class="hidden fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+    <form id="ai-form" class="bg-surface-900 border border-surface-700 rounded-xl max-w-2xl w-full p-6 max-h-[90vh] overflow-y-auto space-y-4">
+      <div class="flex justify-between items-center"><h3 class="text-white font-semibold">AI providers</h3><button type="button" data-close class="text-zinc-400">✕</button></div>
+      <p class="text-xs text-zinc-400">Keys are encrypted in SQLite and injected into the session environment. Leave a key blank to keep the saved one.</p>
+      <fieldset class="p-4 rounded-xl bg-surface-950 border border-surface-800 space-y-2">
+        <legend class="text-sm text-white px-1">Amazon Ergo</legend>
+        <input id="key-ergo" type="password" placeholder="API key" class="w-full bg-surface-900 border border-surface-700 rounded-lg px-3 py-1.5 text-xs font-mono" />
+        <input id="region-ergo" placeholder="us-east-1" class="w-full bg-surface-900 border border-surface-700 rounded-lg px-3 py-1.5 text-xs font-mono" />
+        <label class="text-xs text-zinc-400"><input id="clear-ergo" type="checkbox" /> Clear saved key</label>
+      </fieldset>
+      <fieldset class="p-4 rounded-xl bg-surface-950 border border-surface-800 space-y-2">
+        <legend class="text-sm text-white px-1">Anthropic Claude</legend>
+        <input id="key-claude" type="password" placeholder="ANTHROPIC_API_KEY" class="w-full bg-surface-900 border border-surface-700 rounded-lg px-3 py-1.5 text-xs font-mono" />
+        <label class="text-xs text-zinc-400"><input id="clear-claude" type="checkbox" /> Clear saved key</label>
+      </fieldset>
+      <fieldset class="p-4 rounded-xl bg-surface-950 border border-surface-800 space-y-2">
+        <legend class="text-sm text-white px-1">Grok / Composer</legend>
+        <input id="key-grok" type="password" placeholder="XAI API key" class="w-full bg-surface-900 border border-surface-700 rounded-lg px-3 py-1.5 text-xs font-mono" />
+        <input id="endpoint-grok" placeholder="https://api.x.ai/v1" class="w-full bg-surface-900 border border-surface-700 rounded-lg px-3 py-1.5 text-xs font-mono" />
+        <label class="text-xs text-zinc-400"><input id="clear-grok" type="checkbox" /> Clear saved key</label>
+      </fieldset>
+      <label class="block text-xs text-zinc-400">Default model<select id="default-model" class="mt-1 w-full bg-surface-950 border border-surface-700 rounded-lg px-3 py-2 text-xs font-mono text-emerald-400"></select></label>
+      <div class="border-t border-surface-800 pt-4 space-y-2">
+        <div class="flex items-center justify-between">
+          <h4 class="text-sm text-white">MCP bearer keys</h4>
+          <button id="new-mcp-key" type="button" class="text-xs px-2 py-1 rounded bg-emerald-600 text-white">New key</button>
+        </div>
+        <p class="text-xs text-zinc-500">Use <span id="mcp-url" class="font-mono text-zinc-300"></span> with <span class="font-mono">Authorization: Bearer mcp_live_…</span></p>
+        <pre id="new-key-reveal" class="hidden text-xs font-mono bg-surface-950 border border-emerald-500/30 text-emerald-300 rounded-lg p-3 whitespace-pre-wrap"></pre>
+        <div id="mcp-key-list" class="space-y-2 text-xs"></div>
+      </div>
+      <div class="flex justify-end gap-2"><button type="button" data-close class="px-3 py-1.5 text-xs rounded-lg bg-surface-800">Cancel</button><button class="px-4 py-1.5 text-xs rounded-lg bg-emerald-600 text-white" type="submit">Save</button></div>
+    </form>
+  </div>
+
+  <div id="repo-modal" class="hidden fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+    <div class="bg-surface-900 border border-surface-700 rounded-xl max-w-lg w-full p-6 space-y-3">
+      <div class="flex justify-between"><h3 class="text-white font-semibold">Clone with gh</h3><button data-close class="text-zinc-400">✕</button></div>
+      <input id="clone-repo" placeholder="owner/name or https://github.com/owner/name" class="w-full bg-surface-950 border border-surface-700 rounded-lg px-3 py-2 text-xs font-mono" />
+      <div class="flex justify-end gap-2">
+        <button data-close class="px-3 py-1.5 text-xs rounded-lg bg-surface-800">Cancel</button>
+        <button id="clone-submit" class="px-4 py-1.5 text-xs rounded-lg bg-emerald-600 text-white">Clone</button>
+      </div>
+      <div id="gh-list" class="max-h-52 overflow-y-auto space-y-2 text-xs"></div>
+    </div>
+  </div>
+
+  <div id="session-modal" class="hidden fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+    <form id="session-form" class="bg-surface-900 border border-surface-700 rounded-xl max-w-lg w-full p-6 space-y-3 max-h-[90vh] overflow-y-auto">
+      <div class="flex justify-between"><h3 class="text-white font-semibold">New session</h3><button type="button" data-close class="text-zinc-400">✕</button></div>
+      <select id="session-repo" class="w-full bg-surface-950 border border-surface-700 rounded-lg px-3 py-2 text-sm"></select>
+      <p id="lock-warning" class="hidden text-xs text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-lg p-3"></p>
+      <div class="grid grid-cols-2 gap-2">
+        <button type="button" id="pick-opencode" class="py-2 rounded-md text-xs font-mono border">opencode</button>
+        <button type="button" id="pick-cursor" class="py-2 rounded-md text-xs font-mono border">cursor-cli</button>
+      </div>
+      <p class="text-[11px] text-zinc-500">The CLI is locked for the life of the session. cursor-cli launches the Grok / Cursor agent.</p>
+      <input id="session-branch" required placeholder="feat/example" class="w-full bg-surface-950 border border-surface-700 rounded-lg px-3 py-2 text-sm font-mono" />
+      <select id="session-model" class="w-full bg-surface-950 border border-surface-700 rounded-lg px-3 py-2 text-xs font-mono text-emerald-400"></select>
+      <textarea id="session-plan" rows="5" placeholder="Optional plan markdown. Saved as .opencode/PLAN.md" class="w-full bg-surface-950 border border-surface-700 rounded-lg px-3 py-2 text-xs font-mono"></textarea>
+      <textarea id="session-mockup" rows="3" placeholder="Optional HTML mockup" class="w-full bg-surface-950 border border-surface-700 rounded-lg px-3 py-2 text-xs font-mono"></textarea>
+      <div class="flex justify-end gap-2"><button type="button" data-close class="px-3 py-1.5 text-xs rounded-lg bg-surface-800">Cancel</button><button id="launch-btn" class="px-4 py-1.5 text-xs rounded-lg bg-emerald-600 text-white">Start</button></div>
+    </form>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/xterm@5.3.0/lib/xterm.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xterm-addon-fit@0.8.0/lib/xterm-addon-fit.min.js"></script>
+  <script>
+    const state = { email: "", repos: [], models: [], providers: null, host: null, activeId: localStorage.getItem("ca-session") || "", cli: "opencode", config: null };
+    let term = null, fit = null, ws = null, connectedId = "";
+
+    function esc(value) {
+      return String(value ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+    }
+    function toast(message) {
+      const el = document.getElementById("toast");
+      el.textContent = message;
+      el.classList.remove("hidden");
+    }
+    async function api(path, options = {}) {
+      const headers = { ...(options.headers || {}) };
+      if (options.body !== undefined) headers["content-type"] = "application/json";
+      const res = await fetch(path, {
+        credentials: "same-origin",
+        headers,
+        method: options.method || "GET",
+        body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || res.statusText);
+      return data;
+    }
+    function sessions() {
+      return state.repos.flatMap((repo) => repo.sessions.map((session) => ({ ...session, repo })));
+    }
+    function active() {
+      return sessions().find((session) => session.session_id === state.activeId) || null;
+    }
+    function fillModels(select, selected) {
+      const groups = ["ergo", "claude", "grok"];
+      select.innerHTML = groups.map((key) => {
+        const models = state.models.filter((model) => model.provider === key);
+        if (!models.length) return "";
+        const options = models.map((model) => `<option value="${esc(model.id)}" ${model.id === selected ? "selected" : ""} ${model.enabled ? "" : "disabled"}>${esc(model.label)}${model.enabled ? "" : " (no key)"}</option>`).join("");
+        return `<optgroup label="${esc(models[0].provider_name)}">${options}</optgroup>`;
+      }).join("");
+    }
+    function showApp(show) {
+      document.getElementById("login-view").classList.toggle("hidden", show);
+      document.getElementById("app-view").classList.toggle("hidden", !show);
+    }
+    function renderSidebar() {
+      const root = document.getElementById("sidebar-tree");
+      if (!state.repos.length) {
+        root.innerHTML = `<p class="text-xs text-zinc-500 px-2">No repositories yet.</p>`;
+        return;
+      }
+      root.innerHTML = state.repos.map((repo) => {
+        const sessionsHtml = repo.sessions.map((session) => {
+          const selected = session.session_id === state.activeId;
+          const color = session.state === "working" ? "bg-emerald-400" : session.state === "error" ? "bg-red-400" : session.state === "finished" ? "bg-sky-400" : "bg-zinc-600";
+          return `<button data-session="${esc(session.session_id)}" class="w-full text-left px-2.5 py-2 rounded-lg text-xs ${selected ? "bg-surface-800 text-white border border-surface-700" : "text-zinc-400"}">
+            <div class="flex items-center gap-2"><span class="w-2 h-2 rounded-full ${color}"></span><span class="font-mono truncate">${esc(session.branch)}</span></div>
+            <div class="pl-4 mt-1 text-[10px] font-mono text-zinc-500">${esc(session.agent_cli)} · ${esc(session.state)}</div>
+          </button>`;
+        }).join("");
+        const badge = repo.clone_status === "ready" ? (repo.locked ? "1/1 active" : "idle") : esc(repo.clone_status);
+        return `<section class="space-y-1"><div class="px-2 flex items-center justify-between text-xs text-zinc-400"><span class="truncate">${esc(repo.slug)}</span><span class="font-mono text-[10px]">${badge}</span></div><div class="space-y-1">${sessionsHtml}</div>${repo.clone_error ? `<p class="px-2 text-[10px] text-red-400">${esc(repo.clone_error)}</p>` : ""}</section>`;
+      }).join("");
+    }
+    function renderHeader() {
+      const current = active();
+      const dot = document.getElementById("status-dot");
+      if (!current) {
+        document.getElementById("session-title").textContent = "No session";
+        document.getElementById("repo-badge").classList.add("hidden");
+        document.getElementById("cli-badge").classList.add("hidden");
+        document.getElementById("cwd-label").textContent = "Select a session to attach its tmux pane";
+        document.getElementById("tmux-label").textContent = "";
+        dot.className = "w-2.5 h-2.5 rounded-full bg-zinc-600 shrink-0";
+        return;
+      }
+      document.getElementById("session-title").textContent = current.branch;
+      const repoBadge = document.getElementById("repo-badge");
+      repoBadge.textContent = current.repo.slug;
+      repoBadge.classList.remove("hidden");
+      const cli = document.getElementById("cli-badge");
+      cli.textContent = current.agent_cli;
+      cli.className = current.agent_cli === "cursor-cli"
+        ? "text-[11px] font-mono px-2 py-0.5 rounded border bg-sky-500/10 text-sky-300 border-sky-500/30"
+        : "text-[11px] font-mono px-2 py-0.5 rounded border bg-emerald-500/10 text-emerald-300 border-emerald-500/30";
+      const colors = { working: "bg-emerald-400", suspended: "bg-zinc-500", finished: "bg-sky-400", error: "bg-red-400" };
+      dot.className = `w-2.5 h-2.5 rounded-full shrink-0 ${colors[current.state] || "bg-zinc-500"}`;
+      document.getElementById("pause-btn").textContent = current.state === "working" ? "Suspend" : "Resume";
+      document.getElementById("cwd-label").textContent = `${current.repo.local_path} (${current.branch})`;
+      document.getElementById("tmux-label").textContent = current.session_id;
+      fillModels(document.getElementById("model-select"), current.model);
+    }
+    function renderHost() {
+      const host = state.host;
+      if (!host) return;
+      const total = host.mem_total_bytes || 0;
+      const used = total && host.mem_available_bytes != null ? total - host.mem_available_bytes : 0;
+      document.getElementById("ram-stat").textContent = total ? `${(used / 1073741824).toFixed(1)} / ${(total / 1073741824).toFixed(1)} GB` : "—";
+      document.getElementById("ram-bar").style.width = total ? `${Math.min(100, (used / total) * 100)}%` : "0%";
+      document.getElementById("disk-label").textContent = "Disk";
+      document.getElementById("disk-stat").textContent = host.disk_total_bytes ? `${(host.disk_used_bytes / 1073741824).toFixed(0)} / ${(host.disk_total_bytes / 1073741824).toFixed(0)} GB` : "—";
+      document.getElementById("gh-stat").textContent = host.gh_authenticated ? "authenticated" : "not logged in";
+      document.getElementById("gh-stat").className = host.gh_authenticated ? "text-emerald-400" : "text-amber-400";
+      document.getElementById("opencode-stat").textContent = host.opencode || "missing";
+      document.getElementById("cursor-stat").textContent = host.cursor_cli || host.grok || "missing";
+    }
+    function ensureTerm() {
+      if (term || !window.Terminal) return;
+      term = new Terminal({ cursorBlink: true, fontFamily: "JetBrains Mono, monospace", fontSize: 13, theme: { background: "#0c0c0e", foreground: "#e4e4e7" } });
+      fit = new FitAddon.FitAddon();
+      term.loadAddon(fit);
+      term.open(document.getElementById("terminal"));
+      fit.fit();
+      term.onData((data) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "input", data })); });
+      window.addEventListener("resize", () => { if (!fit) return; fit.fit(); sendResize(); });
+    }
+    function sendResize() {
+      if (ws && ws.readyState === 1 && term) ws.send(JSON.stringify({ type: "resize", cols: term.cols, rows: term.rows }));
+    }
+    function connectPty(id) {
+      ensureTerm();
+      if (!term) {
+        document.getElementById("pty-badge").textContent = "xterm failed to load";
+        return;
+      }
+      if (ws) ws.close();
+      connectedId = id;
+      term.reset();
+      const proto = location.protocol === "https:" ? "wss:" : "ws:";
+      ws = new WebSocket(`${proto}//${location.host}/api/sessions/${encodeURIComponent(id)}/pty`);
+      ws.onopen = () => { document.getElementById("pty-badge").textContent = "tmux attached"; fit.fit(); sendResize(); };
+      ws.onmessage = (event) => term.write(event.data);
+      ws.onclose = () => { if (connectedId === id) document.getElementById("pty-badge").textContent = "detached"; };
+    }
+    async function refresh() {
+      const [repos, host] = await Promise.all([api("/api/repos"), api("/api/host")]);
+      state.repos = repos.repos;
+      state.host = host;
+      if (state.activeId && !sessions().some((session) => session.session_id === state.activeId)) state.activeId = "";
+      renderSidebar();
+      renderHeader();
+      renderHost();
+      if (state.activeId && state.activeId !== connectedId) connectPty(state.activeId);
+    }
+    const APP_VERSION = "1.3.0";
+    function paintVersion(version) {
+      const login = document.getElementById("login-version");
+      const side = document.getElementById("sidebar-version");
+      if (login) login.textContent = version;
+      if (side) side.textContent = version;
+    }
+    async function loadVersion() {
+      try {
+        const res = await fetch("/version");
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!data.version) return;
+        paintVersion(data.commit ? `${data.version} · ${String(data.commit).slice(0, 7)}` : data.version);
+      } catch {}
+    }
+    async function boot() {
+      paintVersion(APP_VERSION);
+      loadVersion();
+      const params = new URLSearchParams(location.search);
+      if (params.get("login_error")) {
+        const el = document.getElementById("login-error");
+        el.textContent = params.get("login_error");
+        el.classList.remove("hidden");
+      }
+      state.config = await api("/api/auth/config");
+      document.getElementById("allowed-email").textContent = state.config.allowed_email;
+      if (!state.config.google) {
+        document.getElementById("google-login").classList.add("pointer-events-none", "opacity-40");
+        document.getElementById("google-hint").classList.remove("hidden");
+      }
+      try {
+        const me = await api("/api/me");
+        state.email = me.email;
+        document.getElementById("user-email").textContent = me.email;
+        state.models = (await api("/api/models")).models;
+        state.providers = await api("/api/providers");
+        showApp(true);
+        const configured = ["ergo", "claude", "grok"].filter((key) => state.providers[key].configured).length;
+        document.getElementById("provider-badge").textContent = `${configured}/3`;
+        await refresh();
+        setInterval(() => { refresh().catch((err) => toast(err.message)); }, 4000);
+      } catch {
+        showApp(false);
+      }
+    }
+    document.getElementById("setup-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      try {
+        await api("/auth/setup", { method: "POST", body: { token: document.getElementById("setup-token").value } });
+        location.href = "/";
+      } catch (err) {
+        const el = document.getElementById("login-error");
+        el.textContent = err.message;
+        el.classList.remove("hidden");
+      }
+    });
+    document.getElementById("logout").addEventListener("click", async () => { await api("/auth/logout", { method: "POST", body: {} }); location.href = "/"; });
+    document.getElementById("sidebar-tree").addEventListener("click", (event) => {
+      const button = event.target.closest("[data-session]");
+      if (!button) return;
+      state.activeId = button.dataset.session;
+      localStorage.setItem("ca-session", state.activeId);
+      renderSidebar();
+      renderHeader();
+      connectPty(state.activeId);
+    });
+    document.getElementById("pause-btn").addEventListener("click", async () => {
+      const current = active();
+      if (!current) return;
+      try {
+        const path = current.state === "working" ? "suspend" : "resume";
+        const result = await api(`/api/sessions/${encodeURIComponent(current.session_id)}/${path}`, { method: "POST", body: {} });
+        if (result.suspended?.length) toast(`Suspended ${result.suspended.join(", ")} so this session could resume.`);
+        await refresh();
+      } catch (err) { toast(err.message); }
+    });
+    document.getElementById("model-select").addEventListener("change", async (event) => {
+      const current = active();
+      if (!current) return;
+      try {
+        await api(`/api/sessions/${encodeURIComponent(current.session_id)}/model`, { method: "POST", body: { model: event.target.value } });
+        toast("Model saved for the next launch. The running CLI keeps its current model.");
+        await refresh();
+      } catch (err) { toast(err.message); }
+    });
+    document.querySelectorAll("[data-close]").forEach((button) => button.addEventListener("click", () => {
+      button.closest(".fixed").classList.add("hidden");
+    }));
+    document.getElementById("open-ai").addEventListener("click", async () => {
+      state.providers = await api("/api/providers");
+      state.models = (await api("/api/models")).models;
+      document.getElementById("region-ergo").value = state.providers.ergo.region || "";
+      document.getElementById("endpoint-grok").value = state.providers.grok.endpoint || "";
+      fillModels(document.getElementById("default-model"), state.providers.default_model);
+      document.getElementById("mcp-url").textContent = state.config.mcp_url;
+      const keys = await api("/api/mcp-keys");
+      document.getElementById("mcp-key-list").innerHTML = keys.keys.map((key) => `<div class="flex justify-between gap-2 bg-surface-950 border border-surface-800 rounded-lg px-3 py-2"><span class="font-mono">${esc(key.prefix)}… ${esc(key.label)} ${key.revoked ? "(revoked)" : ""}</span>${key.revoked ? "" : `<button type="button" data-revoke="${esc(key.id)}" class="text-zinc-400">Revoke</button>`}</div>`).join("") || `<p class="text-zinc-500">No keys yet.</p>`;
+      document.getElementById("ai-modal").classList.remove("hidden");
+    });
+    document.getElementById("mcp-key-list").addEventListener("click", async (event) => {
+      const button = event.target.closest("[data-revoke]");
+      if (!button) return;
+      await api(`/api/mcp-keys/${encodeURIComponent(button.dataset.revoke)}`, { method: "DELETE" });
+      document.getElementById("open-ai").click();
+    });
+    document.getElementById("new-mcp-key").addEventListener("click", async () => {
+      const created = await api("/api/mcp-keys", { method: "POST", body: { label: "gemini" } });
+      const reveal = document.getElementById("new-key-reveal");
+      reveal.textContent = created.token;
+      reveal.classList.remove("hidden");
+      document.getElementById("open-ai").click();
+    });
+    document.getElementById("ai-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      try {
+        const body = {
+          ergo: { region: document.getElementById("region-ergo").value, clear: document.getElementById("clear-ergo").checked },
+          claude: { clear: document.getElementById("clear-claude").checked },
+          grok: { endpoint: document.getElementById("endpoint-grok").value, clear: document.getElementById("clear-grok").checked },
+          default_model: document.getElementById("default-model").value,
+        };
+        const ergo = document.getElementById("key-ergo").value.trim();
+        const claude = document.getElementById("key-claude").value.trim();
+        const grok = document.getElementById("key-grok").value.trim();
+        if (ergo) body.ergo.api_key = ergo;
+        if (claude) body.claude.api_key = claude;
+        if (grok) body.grok.api_key = grok;
+        state.providers = await api("/api/providers", { method: "PUT", body });
+        state.models = (await api("/api/models")).models;
+        const configured = ["ergo", "claude", "grok"].filter((key) => state.providers[key].configured).length;
+        document.getElementById("provider-badge").textContent = `${configured}/3`;
+        document.getElementById("ai-modal").classList.add("hidden");
+        renderHeader();
+      } catch (err) { toast(err.message); }
+    });
+    document.getElementById("add-repo-btn").addEventListener("click", async () => {
+      document.getElementById("repo-modal").classList.remove("hidden");
+      const data = await api("/api/github/repos");
+      const list = document.getElementById("gh-list");
+      if (data.error) { list.innerHTML = `<p class="text-amber-300">${esc(data.error)}</p>`; return; }
+      list.innerHTML = data.repos.map((repo) => `<button type="button" data-gh="${esc(repo.name)}" class="w-full text-left p-3 rounded-lg bg-surface-950 border border-surface-800"><div class="text-white">${esc(repo.name)}</div><div class="text-zinc-500">${esc(repo.description)} ${esc(repo.language)}</div></button>`).join("") || `<p class="text-zinc-500">gh returned no uncloned repos.</p>`;
+    });
+    document.getElementById("gh-list").addEventListener("click", (event) => {
+      const button = event.target.closest("[data-gh]");
+      if (button) document.getElementById("clone-repo").value = button.dataset.gh;
+    });
+    document.getElementById("clone-submit").addEventListener("click", async () => {
+      try {
+        await api("/api/repos/async", { method: "POST", body: { repo: document.getElementById("clone-repo").value } });
+        document.getElementById("repo-modal").classList.add("hidden");
+        toast("Clone accepted.");
+        await refresh();
+      } catch (err) { toast(err.message); }
+    });
+    function paintCli() {
+      const open = document.getElementById("pick-opencode");
+      const cursor = document.getElementById("pick-cursor");
+      open.className = `py-2 rounded-md text-xs font-mono border ${state.cli === "opencode" ? "bg-emerald-600/20 text-emerald-300 border-emerald-500/40" : "text-zinc-400 border-transparent"}`;
+      cursor.className = `py-2 rounded-md text-xs font-mono border ${state.cli === "cursor-cli" ? "bg-sky-600/20 text-sky-300 border-sky-500/40" : "text-zinc-400 border-transparent"}`;
+    }
+    document.getElementById("pick-opencode").addEventListener("click", () => { state.cli = "opencode"; paintCli(); });
+    document.getElementById("pick-cursor").addEventListener("click", () => { state.cli = "cursor-cli"; paintCli(); });
+    document.getElementById("new-session-btn").addEventListener("click", () => {
+      const ready = state.repos.filter((repo) => repo.clone_status === "ready");
+      document.getElementById("session-repo").innerHTML = ready.map((repo) => `<option value="${esc(repo.slug)}">${esc(repo.slug)}</option>`).join("");
+      state.cli = "opencode";
+      paintCli();
+      fillModels(document.getElementById("session-model"), state.providers?.default_model || "");
+      document.getElementById("session-modal").classList.remove("hidden");
+      const selected = ready.find((repo) => repo.slug === document.getElementById("session-repo").value);
+      const warning = document.getElementById("lock-warning");
+      if (selected?.locked) { warning.textContent = `Starting this session suspends the active session on ${selected.slug}.`; warning.classList.remove("hidden"); }
+      else warning.classList.add("hidden");
+    });
+    document.getElementById("session-repo").addEventListener("change", () => {
+      const selected = state.repos.find((repo) => repo.slug === document.getElementById("session-repo").value);
+      const warning = document.getElementById("lock-warning");
+      if (selected?.locked) {
+        warning.textContent = `Starting this session suspends the active session on ${selected.slug}.`;
+        warning.classList.remove("hidden");
+      } else warning.classList.add("hidden");
+    });
+    document.getElementById("session-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const body = {
+        repo: document.getElementById("session-repo").value,
+        branch: document.getElementById("session-branch").value,
+        agent_cli: state.cli,
+        model: document.getElementById("session-model").value,
+        plan_md: document.getElementById("session-plan").value,
+        mockup_html: document.getElementById("session-mockup").value,
+      };
+      try {
+        const path = body.plan_md.trim() ? "/api/sessions/execute-plan" : "/api/sessions";
+        const created = await api(path, { method: "POST", body });
+        state.activeId = created.session_id;
+        localStorage.setItem("ca-session", state.activeId);
+        if (created.suspended?.length) toast(`Suspended ${created.suspended.join(", ")}.`);
+        document.getElementById("session-modal").classList.add("hidden");
+        await refresh();
+        connectPty(state.activeId);
+      } catch (err) { toast(err.message); }
+    });
+    boot();
+  </script>
+</body>
+</html>

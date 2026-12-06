@@ -43,6 +43,7 @@ cd "$ROOT"
 git fetch origin master
 git checkout master
 git pull --ff-only origin master
+node scripts/install-ui.mjs
 if [[ -f package.json ]]; then
   npm ci
   npm run build
@@ -50,6 +51,8 @@ if [[ -f package.json ]]; then
 fi
 sudo systemctl restart cloud-agent
 curl -fsS http://127.0.0.1:4000/health
+echo
+curl -fsS http://127.0.0.1:4000/version
 echo
 git rev-parse --short HEAD
 EOF
