@@ -1,12 +1,20 @@
 ---
-description: Commit on master, push immediately, then deploy to Artaban
+description: Commit on master, push, then deploy to Artaban
 alwaysApply: true
 ---
 
-# Ship on master
+# Ship on master to Artaban
+
+Cloud agent deploys to Artaban. That is the only deploy target.
+
+- Host: `gik@192.168.68.61` (fallback `192.168.68.58`)
+- App: `/opt/cloud-agent`
+- Service: `cloud-agent` on port 4000
+- Public site: `https://magi.marcopaolantonio.com/` is Artaban's cloud-agent behind nginx. It is not a separate host.
 
 Do not create a branch. Do not open a pull request.
 
 1. Commit on `master`.
 2. Push `master` as soon as the change works.
-3. Run `scripts/deploy.sh` immediately after the push. The change is finished when Artaban is running that commit and `cloud-agent` on port 4000 answers healthy.
+3. Run `scripts/deploy.sh`. That SSHes to Artaban, fast-forwards `/opt/cloud-agent` to `origin/master`, and restarts `cloud-agent`.
+4. The change is shipped when `https://magi.marcopaolantonio.com/` serves it. The repo mockup is not that page.

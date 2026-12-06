@@ -1,5 +1,7 @@
 #!/bin/bash
-# Update Artaban from origin/master and restart cloud-agent. Run from a machine on the mesh.
+# Cloud agent deploys to Artaban only.
+# https://magi.marcopaolantonio.com/ is that host's cloud-agent behind nginx.
+# Run this from a machine on the mesh. It fast-forwards /opt/cloud-agent to origin/master and restarts the service.
 set -euo pipefail
 
 DEPLOY_HOST="${DEPLOY_HOST:-192.168.68.61}"
