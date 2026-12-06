@@ -1,0 +1,333 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import cookie from "@fastify/cookie";
+import websocket from "@fastify/websocket";
+import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
+import {
+  beginGoogleLogin,
+  clearSessionCookie,
+  createMcpKey,
+  destroyRequestSession,
+  finishGoogleLogin,
+  googleEnabled,
+  identify,
+  listMcpKeys,
+  loginWithSetupToken,
+  revokeMcpKey,
+  setSessionCookie,
+} from "./auth.js";
+import { config } from "./context.js";
+import { HttpError } from "./errors.js";
+import { hostInfo } from "./host.js";
+import { handleMcp } from "./mcp.js";
+import { modelsPublic, providerPublic, saveProviders } from "./providers.js";
+import { attachPty } from "./pty.js";
+import { githubRepos, listRepos, queueClone, repoInfo, repoStatus, updateRepoTargets } from "./repos.js";
+import { changeModel, createSession, executePlan, resumeSession, sessionInfo, suspendSession } from "./sessions.js";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const indexHtml = path.join(root, "public", "index.html");
+
+function appVersion(): string {
+  try {
+    return fs.readFileSync(path.join(root, "VERSION"), "utf8").trim() || "0.0.0";
+  } catch {
+    return "0.0.0";
+  }
+}
+
+function publicPath(url: string): string {
+  return url.split("?")[0] || "/";
+}
+
+function needsAuth(url: string): boolean {
+  const pathname = publicPath(url);
+  return pathname.startsWith("/api/");
+}
+
+function parseRepoRef(rest: string): { key: string; status: boolean } {
+  const suffix = "/status";
+  if (rest.endsWith(suffix)) {
+    const prefix = rest.slice(0, -suffix.length);
+    if (prefix.includes("/") || prefix.startsWith("repo_")) return { key: prefix, status: true };
+  }
+  return { key: rest, status: false };
+}
+
+async function guard(request: FastifyRequest, reply: FastifyReply): Promise<boolean> {
+  try {
+    const identity = await identify(request);
+    if (!identity) {
+      reply.code(401).send({ error: "unauthorized" });
+      return false;
+    }
+    return true;
+  } catch (err) {
+    if (err instanceof HttpError) reply.code(err.status).send({ error: err.message });
+    else reply.code(500).send({ error: "internal error" });
+    return false;
+  }
+}
+
+function sendError(reply: FastifyReply, err: unknown, log: { error: (error: unknown) => void }): void {
+  if (reply.sent) return;
+  if (err instanceof HttpError) {
+    reply.code(err.status).send({ error: err.message });
+    return;
+  }
+  log.error(err);
+  reply.code(500).send({ error: "internal error" });
+}
+
+export async function buildApp() {
+  const app = Fastify({ logger: { level: "info" }, bodyLimit: 8 * 1024 * 1024, trustProxy: true });
+  await app.register(cookie);
+  await app.register(websocket);
+
+  app.addHook("preHandler", async (request, reply) => {
+    if (!needsAuth(request.url)) return;
+    const ok = await guard(request, reply);
+    if (!ok) return reply;
+  });
+
+  app.get("/health", async () => ({ ok: true, service: "cloud-agent" }));
+  app.get("/version", async () => ({ ok: true, service: "cloud-agent", version: appVersion() }));
+
+  app.get("/", async (_request, reply) => {
+    return reply.type("text/html; charset=utf-8").header("cache-control", "no-store").send(fs.readFileSync(indexHtml));
+  });
+
+  app.get("/api/auth/config", async () => ({
+    google: googleEnabled(),
+    allowed_email: config().allowedEmail,
+    public_url: config().publicUrl,
+    mcp_url: `${config().publicUrl}/mcp`,
+  }));
+
+  app.get("/auth/google", async (_request, reply) => {
+    try {
+      return reply.redirect(beginGoogleLogin());
+    } catch (err) {
+      const message = err instanceof HttpError ? err.message : "Google login is unavailable";
+      return reply.redirect(`/?login_error=${encodeURIComponent(message)}`);
+    }
+  });
+
+  app.get("/auth/google/callback", async (request, reply) => {
+    const query = request.query as { code?: string; state?: string; error?: string };
+    try {
+      if (query.error) throw new HttpError(401, query.error);
+      if (!query.code || !query.state) throw new HttpError(400, "Missing Google login code");
+      const sessionId = await finishGoogleLogin(query.code, query.state);
+      setSessionCookie(reply, sessionId);
+      return reply.redirect("/");
+    } catch (err) {
+      const message = err instanceof HttpError ? err.message : "Login failed";
+      return reply.redirect(`/?login_error=${encodeURIComponent(message)}`);
+    }
+  });
+
+  app.post("/auth/setup", async (request, reply) => {
+    try {
+      const body = request.body as { token?: string };
+      const sessionId = loginWithSetupToken(body.token || "");
+      setSessionCookie(reply, sessionId);
+      return { ok: true, email: config().allowedEmail };
+    } catch (err) {
+      sendError(reply, err, request.log);
+    }
+  });
+
+  app.post("/auth/logout", async (request, reply) => {
+    destroyRequestSession(request);
+    clearSessionCookie(reply);
+    return { ok: true };
+  });
+
+  app.get("/api/me", async () => ({ email: config().allowedEmail }));
+
+  app.get("/api/host", async (_request, reply) => {
+    try {
+      return await hostInfo();
+    } catch (err) {
+      sendError(reply, err, app.log);
+    }
+  });
+
+  app.get("/api/providers", async () => providerPublic());
+  app.get("/api/models", async () => ({ models: modelsPublic() }));
+  app.put("/api/providers", async (request, reply) => {
+    try {
+      saveProviders(request.body as Parameters<typeof saveProviders>[0]);
+      return providerPublic();
+    } catch (err) {
+      sendError(reply, err, request.log);
+    }
+  });
+
+  app.get("/api/mcp-keys", async () => ({ keys: listMcpKeys() }));
+  app.post("/api/mcp-keys", async (request, reply) => {
+    try {
+      const body = request.body as { label?: string };
+      return createMcpKey((body.label || "gemini").trim() || "gemini");
+    } catch (err) {
+      sendError(reply, err, request.log);
+    }
+  });
+  app.delete("/api/mcp-keys/:id", async (request, reply) => {
+    try {
+      revokeMcpKey((request.params as { id: string }).id);
+      return { ok: true };
+    } catch (err) {
+      sendError(reply, err, request.log);
+    }
+  });
+
+  app.get("/api/github/repos", async (_request, reply) => {
+    try {
+      return await githubRepos();
+    } catch (err) {
+      sendError(reply, err, app.log);
+    }
+  });
+
+  app.get("/api/repos", async () => listRepos());
+  app.post("/api/repos/async", async (request, reply) => {
+    try {
+      const body = request.body as { repo?: string; prod_url?: string; dev_url?: string | null };
+      if (!body.repo) throw new HttpError(400, "repo is required");
+      return queueClone({ repo: body.repo, prod_url: body.prod_url, dev_url: body.dev_url });
+    } catch (err) {
+      sendError(reply, err, request.log);
+    }
+  });
+
+  app.get("/api/repos/*", async (request, reply) => {
+    try {
+      const rest = (request.params as { "*": string })["*"];
+      const ref = parseRepoRef(rest);
+      if (ref.status) return await repoStatus(ref.key);
+      return repoInfo(ref.key);
+    } catch (err) {
+      sendError(reply, err, request.log);
+    }
+  });
+
+  app.patch("/api/repos/*", async (request, reply) => {
+    try {
+      const rest = (request.params as { "*": string })["*"];
+      const body = request.body as { prod_url?: string; dev_url?: string | null };
+      if (!body.prod_url) return repoInfo(rest);
+      return repoInfo(
+        updateRepoTargets(rest, body.prod_url, body.dev_url ? body.dev_url : null).id,
+      );
+    } catch (err) {
+      sendError(reply, err, request.log);
+    }
+  });
+
+  app.post("/api/sessions", async (request, reply) => {
+    try {
+      return await createSession(request.body as Parameters<typeof createSession>[0]);
+    } catch (err) {
+      sendError(reply, err, request.log);
+    }
+  });
+
+  app.post("/api/sessions/execute-plan", async (request, reply) => {
+    try {
+      return await executePlan(request.body as Parameters<typeof executePlan>[0]);
+    } catch (err) {
+      sendError(reply, err, request.log);
+    }
+  });
+
+  app.get("/api/sessions/:id", async (request, reply) => {
+    try {
+      return await sessionInfo((request.params as { id: string }).id);
+    } catch (err) {
+      sendError(reply, err, request.log);
+    }
+  });
+
+  app.post("/api/sessions/:id/suspend", async (request, reply) => {
+    try {
+      return await suspendSession((request.params as { id: string }).id);
+    } catch (err) {
+      sendError(reply, err, request.log);
+    }
+  });
+
+  app.post("/api/sessions/:id/resume", async (request, reply) => {
+    try {
+      return await resumeSession((request.params as { id: string }).id);
+    } catch (err) {
+      sendError(reply, err, request.log);
+    }
+  });
+
+  app.post("/api/sessions/:id/model", async (request, reply) => {
+    try {
+      const body = request.body as { model?: string };
+      if (!body.model) throw new HttpError(400, "model is required");
+      return await changeModel((request.params as { id: string }).id, body.model);
+    } catch (err) {
+      sendError(reply, err, request.log);
+    }
+  });
+
+  app.get("/api/sessions/:id/pty", { websocket: true }, (socket, request) => {
+    attachPty(socket, request);
+  });
+
+  app.get("/.well-known/oauth-protected-resource", async () => ({
+    resource: `${config().publicUrl}/mcp`,
+    authorization_servers: [config().publicUrl],
+    scopes_supported: ["openid", "email", "profile"],
+    bearer_methods_supported: ["header"],
+  }));
+
+  app.get("/.well-known/oauth-authorization-server", async () => ({
+    issuer: config().publicUrl,
+    authorization_endpoint: `${config().publicUrl}/auth/google`,
+    token_endpoint: "https://oauth2.googleapis.com/token",
+    response_types_supported: ["code"],
+    scopes_supported: ["openid", "email", "profile"],
+    code_challenge_methods_supported: ["S256"],
+  }));
+
+  await app.register(async (scope) => {
+    scope.removeAllContentTypeParsers();
+    scope.addContentTypeParser("application/json", { parseAs: "string" }, (_request, body, done) => {
+      try {
+        done(null, body ? JSON.parse(body as string) : undefined);
+      } catch (err) {
+        done(err as Error, undefined);
+      }
+    });
+    scope.addContentTypeParser("*", (_request, _payload, done) => {
+      done(null, undefined);
+    });
+    scope.all("/mcp", async (request, reply) => {
+      reply.header(
+        "WWW-Authenticate",
+        `Bearer realm="cloud-agent", resource_metadata="${config().publicUrl}/.well-known/oauth-protected-resource"`,
+      );
+      const ok = await guard(request, reply);
+      if (!ok) return;
+      reply.hijack();
+      try {
+        await handleMcp(request.raw, reply.raw, request.body);
+      } catch (err) {
+        request.log.error(err);
+        if (!reply.raw.headersSent) {
+          reply.raw.statusCode = 500;
+          reply.raw.end(JSON.stringify({ error: "mcp request failed" }));
+        }
+      }
+    });
+  });
+
+  return app;
+}

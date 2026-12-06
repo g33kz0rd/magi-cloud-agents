@@ -96,7 +96,12 @@ for (const dir of serviceRoots()) {
 }
 
 if (!uiUpdated) {
-  console.error("no running cloud-agent page with production/dev repo info was found");
-  process.exit(1);
+  const page = path.join(root, "public", "index.html");
+  if (fs.existsSync(page) && fs.readFileSync(page, "utf8").includes('id="login-version"')) {
+    console.log("ui already current");
+  } else {
+    console.error("no running cloud-agent page with production/dev repo info was found");
+    process.exit(1);
+  }
 }
 console.log(changed.join("\n"));

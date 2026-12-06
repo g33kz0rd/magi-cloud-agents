@@ -1,0 +1,20 @@
+[Unit]
+Description=Magi cloud agent control plane
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=gik
+Group=gik
+WorkingDirectory=/opt/cloud-agent
+EnvironmentFile=/etc/cloud-agent.env
+Environment=HOME=/home/gik
+Environment=PATH=/home/gik/.opencode/bin:/home/gik/.local/bin:/home/gik/.grok/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+ExecStart=__NODE__ /opt/cloud-agent/dist/index.js
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

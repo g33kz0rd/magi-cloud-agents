@@ -14,7 +14,21 @@ if ! ssh -o BatchMode=yes -o ConnectTimeout=8 -o StrictHostKeyChecking=accept-ne
   exit 1
 fi
 
+cd "$(dirname "$0")/.."
 echo "deploying origin/master to ${DEPLOY_USER}@${DEPLOY_HOST}:${ROOT}"
+
+if ! ssh -o BatchMode=yes -o ConnectTimeout=8 -o StrictHostKeyChecking=accept-new \
+  "${DEPLOY_USER}@${DEPLOY_HOST}" "test -d '${ROOT}/.git'"; then
+  echo "no git checkout on the host; syncing this tree"
+  tar -czf - \
+    --exclude node_modules \
+    --exclude dist \
+    --exclude data \
+    --exclude .env \
+    --exclude .git \
+    . | ssh -o BatchMode=yes -o ConnectTimeout=8 -o StrictHostKeyChecking=accept-new \
+    "${DEPLOY_USER}@${DEPLOY_HOST}" "mkdir -p '${ROOT}' && tar -xzf - -C '${ROOT}'"
+fi
 
 ssh -o BatchMode=yes -o ConnectTimeout=8 -o StrictHostKeyChecking=accept-new \
   "${DEPLOY_USER}@${DEPLOY_HOST}" "bash -s" -- "$ROOT" << 'EOF'
@@ -24,15 +38,15 @@ if [[ "$(id -un)" != "gik" ]]; then
   echo "run this as gik" >&2
   exit 1
 fi
-if [[ ! -d "$ROOT/.git" ]]; then
-  echo "missing git checkout at $ROOT" >&2
-  exit 1
-fi
 cd "$ROOT"
-git fetch origin master
-git checkout master
-git pull --ff-only origin master
-node scripts/install-ui.mjs
+if [[ -d .git ]]; then
+  git fetch origin master
+  git checkout master
+  git pull --ff-only origin master
+fi
+if [[ -f scripts/install-ui.mjs ]]; then
+  node scripts/install-ui.mjs
+fi
 if [[ -f package.json ]]; then
   npm ci
   npm run build
@@ -43,5 +57,7 @@ curl -fsS http://127.0.0.1:4000/health
 echo
 curl -fsS http://127.0.0.1:4000/version
 echo
-git rev-parse --short HEAD
+if [[ -d .git ]]; then
+  git rev-parse --short HEAD
+fi
 EOF
