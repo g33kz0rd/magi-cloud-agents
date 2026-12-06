@@ -8,6 +8,7 @@ alwaysApply: true
 Cloud agent deploys to Artaban. That is the only deploy target.
 
 - Host: `gik@192.168.68.61`
+- The machine that can reach that host is `192.168.68.62`. This cloud VM is `172.30.0.2` and has no route to `192.168.68.0/24`, so `scripts/deploy.sh` has to run on `192.168.68.62`.
 - App: `/opt/cloud-agent`
 - Service: `cloud-agent` on port 4000
 - Public site: `https://magi.marcopaolantonio.com/` is Artaban's cloud-agent behind nginx. It is not a separate host.
