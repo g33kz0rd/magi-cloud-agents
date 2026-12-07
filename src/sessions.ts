@@ -1,9 +1,9 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { ensureAgentConfigs } from "./agent-config.js";
+import { configureOpenCode, ensureAgentConfigs } from "./agent-config.js";
 import type { AgentCli } from "./agents.js";
-import { resolvedCommand } from "./agents.js";
+import { newAgentSessionId, openCodeModel, resolvedCommand } from "./agents.js";
 import { validBranch } from "./classify.js";
 import { config } from "./context.js";
 import { db } from "./db.js";
@@ -79,7 +79,7 @@ async function startSession(
   const cli: AgentCli = input.agent_cli === "cursor-cli" ? "cursor-cli" : "opencode";
   const model = assertModelAllowed(input.model);
   const id = `sess_${randomBytes(4).toString("hex")}`;
-  const agentSessionId = randomUUID();
+  const agentSessionId = newAgentSessionId(cli);
   const title = sessionTitle(kind.mode === "prompt" ? kind.prompt : input.plan_md || "");
   const branch = await defaultBranch(repo.local_path);
   if (!validBranch(branch)) throw new HttpError(400, "Invalid branch name");
@@ -136,13 +136,14 @@ async function launch(
   userPrompt = "",
   resume?: { id: string; reattach: boolean },
 ): Promise<void> {
-  const command = await resolvedCommand(cli, model, resume);
+  const prompt = withPlan ? planPrompt(repo) : userPrompt.trim();
   const dir = path.join(config().dataDir, "sessions", id);
   fs.mkdirSync(dir, { recursive: true });
   const envFile = path.join(dir, "env");
   const script = path.join(dir, "launch.sh");
+  const injected = providerEnv();
   const env = {
-    ...providerEnv(),
+    ...injected,
     PROD_SERVER_URL: repo.prod_url,
     ...(repo.dev_url ? { DEV_SERVER_URL: repo.dev_url } : {}),
     CLOUD_AGENT_MODEL: model,
@@ -159,6 +160,12 @@ async function launch(
     })
     .join("\n");
   fs.writeFileSync(envFile, `${envBody}\n`, { mode: 0o600 });
+  const mapped = cli === "opencode" ? openCodeModel(model) : null;
+  if (mapped) {
+    configureOpenCode({ region: injected.AWS_REGION || injected.ERGO_REGION || "us-east-1", effort: mapped.effort });
+  }
+  ensureAgentConfigs();
+  const command = await resolvedCommand(cli, model, resume, resume?.reattach ? "" : prompt);
   const argLine = command.args.map(shellQuote).join(" ");
   const body = `#!/bin/bash
 set -euo pipefail
@@ -182,11 +189,8 @@ fi
 exec "$AGENT_BIN" ${argLine}
 `;
   fs.writeFileSync(script, body, { mode: 0o700 });
-  ensureAgentConfigs();
   await tmuxNew(id, repo.local_path, script);
-  if (resume?.reattach) return;
-  const prompt = withPlan ? planPrompt(repo) : userPrompt.trim();
-  if (!prompt) return;
+  if (resume?.reattach || command.promptInArgs || !prompt) return;
   fs.writeFileSync(path.join(dir, "prompt.txt"), prompt, { mode: 0o600 });
   const timer = setTimeout(() => {
     void sendKeys(id, prompt).catch((err) => {
@@ -292,7 +296,7 @@ export async function attachSession(id: string): Promise<ReturnType<typeof publi
   if (other) throw new HttpError(409, "An agent is still working on this repo.");
   const branch = validBranch(row.branch) ? row.branch : await defaultBranch(repo.local_path);
   const stored = row.agent_session_id;
-  const agentId = stored || randomUUID();
+  const agentId = stored || newAgentSessionId(row.agent_cli);
   if (!stored) db().prepare("UPDATE agent_sessions SET agent_session_id = ? WHERE id = ?").run(agentId, row.id);
   if (branch !== row.branch) db().prepare("UPDATE agent_sessions SET branch = ? WHERE id = ?").run(branch, row.id);
   await launch(repo, row.id, branch, row.agent_cli, row.model, false, "", { id: agentId, reattach: Boolean(stored) });

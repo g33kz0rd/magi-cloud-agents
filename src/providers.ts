@@ -166,6 +166,7 @@ export function providerEnv(): Record<string, string> {
     env.ERGO_API_KEY = ergoKey;
     env.ERGO_REGION = region;
     env.AWS_REGION = region;
+    env.AWS_BEARER_TOKEN_BEDROCK = ergoKey;
   }
   const claudeKey = secretOf(readRow("claude"));
   if (claudeKey) env.ANTHROPIC_API_KEY = claudeKey;
