@@ -4,7 +4,7 @@ import type { FastifyReply, FastifyRequest } from "fastify";
 import { config } from "./context.js";
 import { db } from "./db.js";
 import { HttpError } from "./errors.js";
-import { lanRequestAllowed } from "./lan.js";
+import { lanRequestAllowed, passwordLoginPermitted } from "./lan.js";
 import { safeEqual, sha256 } from "./crypto.js";
 
 const COOKIE = "ca_session";
@@ -22,11 +22,22 @@ interface WebSessionRow {
 let lanFails = 0;
 let lanLockedUntil = 0;
 
-export function lanLoginAllowed(request: FastifyRequest): boolean {
-  if (!config().lanPassword) return false;
+function localNetworkRequest(request: FastifyRequest): boolean {
   const forwarded = request.headers["x-forwarded-for"];
   const hops = Array.isArray(forwarded) ? forwarded : forwarded ? forwarded.split(",") : [];
   return lanRequestAllowed(request.headers.host || "", request.socket.remoteAddress || "", hops);
+}
+
+export function lanLoginAllowed(request: FastifyRequest): boolean {
+  return Boolean(config().lanPassword) && localNetworkRequest(request);
+}
+
+export function passwordLoginAllowed(request: FastifyRequest): boolean {
+  return passwordLoginPermitted({
+    passwordSet: Boolean(config().lanPassword),
+    googleConfigured: googleEnabled(),
+    localNetwork: localNetworkRequest(request),
+  });
 }
 
 export function googleEnabled(): boolean {
@@ -130,8 +141,8 @@ export function destroyRequestSession(request: FastifyRequest): void {
   if (id) db().prepare("DELETE FROM web_sessions WHERE id = ?").run(id);
 }
 
-function identifyBasic(_request: FastifyRequest, token: string): Identity | null {
-  if (!config().lanPassword) return null;
+function identifyBasic(request: FastifyRequest, token: string): Identity | null {
+  if (!passwordLoginAllowed(request)) return null;
   const decoded = Buffer.from(token, "base64").toString("utf8");
   const sep = decoded.indexOf(":");
   if (sep < 1) return null;

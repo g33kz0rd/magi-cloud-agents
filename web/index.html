@@ -412,8 +412,7 @@
       }
       state.config = await api("/api/auth/config");
       document.getElementById("allowed-email").textContent = state.config.allowed_email;
-      const googleFailed = Boolean(params.get("login_error"));
-      const showPassword = state.config.password_login && (state.config.lan_login || !state.config.google || googleFailed);
+      const showPassword = Boolean(state.config.password_login);
       const showGoogle = state.config.google && !state.config.lan_login;
       document.getElementById("google-login").classList.toggle("hidden", !showGoogle);
       document.getElementById("lan-login-form").classList.toggle("hidden", !showPassword);

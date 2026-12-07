@@ -36,6 +36,21 @@ export function isPrivateAddress(value: string): boolean {
   return false;
 }
 
+/**
+ * Password login is the fallback when Google cannot be used.
+ * A configured Google client on a public host stays mandatory.
+ * Client-supplied errors do not count as Google being unavailable.
+ */
+export function passwordLoginPermitted(options: {
+  passwordSet: boolean;
+  googleConfigured: boolean;
+  localNetwork: boolean;
+}): boolean {
+  if (!options.passwordSet) return false;
+  if (!options.googleConfigured) return true;
+  return options.localNetwork;
+}
+
 /** Password login is only for a private Host reached from a private peer. */
 export function lanRequestAllowed(host: string, peer: string, forwarded: string[]): boolean {
   if (!isPrivateAddress(host)) return false;

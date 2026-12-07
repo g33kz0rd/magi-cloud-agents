@@ -14,6 +14,7 @@ import {
   identify,
   lanLoginAllowed,
   listMcpKeys,
+  passwordLoginAllowed,
   loginWithPassword,
   revokeMcpKey,
   setSessionCookie,
@@ -103,7 +104,7 @@ export async function buildApp() {
   app.get("/api/auth/config", async (request) => ({
     google: googleEnabled(),
     lan_login: lanLoginAllowed(request),
-    password_login: Boolean(config().lanPassword),
+    password_login: passwordLoginAllowed(request),
     allowed_email: config().allowedEmail,
     public_url: config().publicUrl,
     mcp_url: `${config().publicUrl}/mcp`,
@@ -135,6 +136,9 @@ export async function buildApp() {
   app.post("/auth/login", async (request, reply) => {
     try {
       if (!config().lanPassword) throw new HttpError(503, "Password login is not configured");
+      if (!passwordLoginAllowed(request)) {
+        throw new HttpError(403, "Password login is unavailable while Google sign-in is available");
+      }
       const body = request.body as { email?: string; password?: string };
       const sessionId = loginWithPassword(body.email || "", body.password || "");
       setSessionCookie(reply, sessionId, request.protocol === "https");

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { isPrivateAddress, lanRequestAllowed } from "./lan.js";
+import { isPrivateAddress, lanRequestAllowed, passwordLoginPermitted } from "./lan.js";
 
 test("private and loopback addresses", () => {
   assert.equal(isPrivateAddress("127.0.0.1"), true);
@@ -14,6 +14,13 @@ test("private and loopback addresses", () => {
   assert.equal(isPrivateAddress("172.32.0.1"), false);
   assert.equal(isPrivateAddress("8.8.8.8"), false);
   assert.equal(isPrivateAddress("magi.marcopaolantonio.com"), false);
+});
+
+test("password login is refused on the public host while Google is configured", () => {
+  assert.equal(passwordLoginPermitted({ passwordSet: true, googleConfigured: true, localNetwork: true }), true);
+  assert.equal(passwordLoginPermitted({ passwordSet: true, googleConfigured: true, localNetwork: false }), false);
+  assert.equal(passwordLoginPermitted({ passwordSet: true, googleConfigured: false, localNetwork: false }), true);
+  assert.equal(passwordLoginPermitted({ passwordSet: false, googleConfigured: false, localNetwork: true }), false);
 });
 
 test("password login stays on the local network", () => {
