@@ -80,6 +80,7 @@ export async function resolvedCommand(
     return { bin, args, promptInArgs: true };
   }
   if (cli === "opencode" && hasFlag(help, "--standalone")) args.push("--standalone");
+  if (cli === "cursor-cli") args.push("--trust");
   if (hasFlag(help, "--always-approve")) args.push("--always-approve");
   else if (hasFlag(help, "--auto")) args.push("--auto");
   else {
