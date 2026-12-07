@@ -166,7 +166,7 @@
         <button type="button" id="pick-opencode" class="py-2 rounded-md text-xs font-mono border">opencode</button>
         <button type="button" id="pick-cursor" class="py-2 rounded-md text-xs font-mono border">cursor-cli</button>
       </div>
-      <p class="text-[11px] text-zinc-500">One session runs per repo. The prompt is sent straight to the agent.</p>
+      <p class="text-[11px] text-zinc-500">One session runs per repo. The prompt is sent to the agent on the default branch. It commits there and pushes. No pull requests.</p>
       <textarea id="session-prompt" required rows="6" placeholder="What should the agent do?" class="w-full bg-surface-950 border border-surface-700 rounded-lg px-3 py-2 text-sm"></textarea>
       <select id="session-model" class="w-full bg-surface-950 border border-surface-700 rounded-lg px-3 py-2 text-xs font-mono text-emerald-400"></select>
       <div class="flex justify-end gap-2"><button type="button" data-close class="px-3 py-1.5 text-xs rounded-lg bg-surface-800">Cancel</button><button id="launch-btn" class="px-4 py-1.5 text-xs rounded-lg bg-emerald-600 text-white">Start</button></div>

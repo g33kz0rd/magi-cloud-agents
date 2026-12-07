@@ -162,12 +162,6 @@ server.registerTool(
         .describe(
           "Agent CLI runtime to launch for this session ('opencode' or 'cursor-cli'). Locked once the session starts and cannot be changed later."
         ),
-      branch: z
-        .string()
-        .optional()
-        .describe(
-          "Optional git branch name to create/checkout for this session (defaults to an auto-generated plan branch)."
-        ),
       model: z
         .string()
         .optional()
@@ -176,7 +170,7 @@ server.registerTool(
         ),
     },
   },
-  async ({ repo, plan_md, mockup_html, agent_cli, branch, model }) => {
+  async ({ repo, plan_md, mockup_html, agent_cli, model }) => {
     const ack = await callControlPlane<{
       session_id?: string;
       branch?: string;
@@ -188,7 +182,6 @@ server.registerTool(
         plan_md,
         mockup_html: mockup_html ?? null,
         agent_cli,
-        branch: branch ?? null,
         model: model ?? null,
       }),
     });
@@ -205,7 +198,7 @@ server.registerTool(
               repo,
               session_id: ack.session_id ?? null,
               agent_cli: ack.agent_cli ?? agent_cli,
-              branch: ack.branch ?? branch ?? null,
+              branch: ack.branch ?? null,
               has_mockup_html: Boolean(mockup_html),
             },
             null,

@@ -64,7 +64,7 @@ The MCP server exposes 6 tools strictly separated into **Tier 1 (Asynchronous Mu
    * **Response:** Immediate `{ "status": "OK", "accepted": true, "job_id": "..." }`.
 
 2. **`execute_plan`**
-   * **Inputs:** `repo` (target repo slug/ID), `plan_md` (required `.md` string content), `mockup_html` (optional `.html` string content), `agent_cli` (optional `'opencode' | 'cursor-cli'`, defaults to `'opencode'`; locked for the lifetime of the session), `branch` (optional), `model` (optional).
+   * **Inputs:** `repo` (target repo slug/ID), `plan_md` (required `.md` string content), `mockup_html` (optional `.html` string content), `agent_cli` (optional `'opencode' | 'cursor-cli'`, defaults to `'opencode'`; locked for the lifetime of the session), `model` (optional). Work always stays on the default `main` or `master` branch.
    * **Action:**
      * Enforces the **1 active session per repo** rule (automatically suspending any existing active session on that repo).
      * Writes the plan to `.opencode/PLAN.md` (and `.opencode/MOCKUP.html` if provided) inside the repo workspace (ignored by `.git/info/exclude` so working trees stay clean).

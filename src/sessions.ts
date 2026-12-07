@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { ensureAgentConfigs } from "./agent-config.js";
 import type { AgentCli } from "./agents.js";
 import { resolvedCommand } from "./agents.js";
 import { validBranch } from "./classify.js";
@@ -76,7 +77,7 @@ async function startSession(
   const cli: AgentCli = input.agent_cli === "cursor-cli" ? "cursor-cli" : "opencode";
   const model = assertModelAllowed(input.model);
   const id = `sess_${randomBytes(4).toString("hex")}`;
-  const branch = input.branch?.trim() || (kind.mode === "plan" ? `plan/${id}` : await currentBranch(repo.local_path));
+  const branch = await defaultBranch(repo.local_path);
   if (!validBranch(branch)) throw new HttpError(400, "Invalid branch name");
   if (kind.mode === "prompt") {
     const running = db()
@@ -166,16 +167,17 @@ set -a
 . "$SESSION_ENV"
 set +a
 git fetch origin --prune || true
-if git show-ref --verify --quiet "refs/heads/$GIT_BRANCH"; then
-  git checkout "$GIT_BRANCH"
-elif git show-ref --verify --quiet "refs/remotes/origin/$GIT_BRANCH"; then
+if git show-ref --verify --quiet "refs/remotes/origin/$GIT_BRANCH"; then
   git checkout -B "$GIT_BRANCH" "origin/$GIT_BRANCH"
+elif git show-ref --verify --quiet "refs/heads/$GIT_BRANCH"; then
+  git checkout "$GIT_BRANCH"
 else
   git checkout -B "$GIT_BRANCH"
 fi
 exec "$AGENT_BIN" ${argLine}
 `;
   fs.writeFileSync(script, body, { mode: 0o700 });
+  ensureAgentConfigs();
   await tmuxNew(id, repo.local_path, script);
   const prompt = withPlan ? planPrompt(repo) : userPrompt.trim();
   if (!prompt) return;
@@ -188,10 +190,25 @@ exec "$AGENT_BIN" ${argLine}
   timer.unref?.();
 }
 
-async function currentBranch(dir: string): Promise<string> {
-  const result = await run("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: dir, timeoutMs: 15_000 });
-  const name = result.stdout.trim();
-  if (result.code === 0 && name && name !== "HEAD" && validBranch(name)) return name;
+async function defaultBranch(dir: string): Promise<string> {
+  const symbolic = await run("git", ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"], {
+    cwd: dir,
+    timeoutMs: 15_000,
+  });
+  const fromOrigin = symbolic.stdout.trim().replace(/^origin\//, "");
+  if (symbolic.code === 0 && validBranch(fromOrigin)) return fromOrigin;
+  for (const name of ["main", "master"]) {
+    const remote = await run("git", ["show-ref", "--verify", "--quiet", `refs/remotes/origin/${name}`], {
+      cwd: dir,
+      timeoutMs: 15_000,
+    });
+    if (remote.code === 0) return name;
+    const local = await run("git", ["show-ref", "--verify", "--quiet", `refs/heads/${name}`], {
+      cwd: dir,
+      timeoutMs: 15_000,
+    });
+    if (local.code === 0) return name;
+  }
   return "master";
 }
 
@@ -202,7 +219,7 @@ function planPrompt(repo: RepoRow): string {
   ]
     .filter(Boolean)
     .join(" ");
-  return `Implement the plan in .opencode/PLAN.md. If .opencode/MOCKUP.html exists, use it as a visual reference. Do not commit the .opencode directory. ${targets} Do not start a local server.`.replace(
+  return `Implement the plan in .opencode/PLAN.md. If .opencode/MOCKUP.html exists, use it as a visual reference. Do not commit the .opencode directory. Stay on the default branch, commit there, and push to origin. Do not open a pull request. ${targets} Do not start a local server.`.replace(
     / +/g,
     " ",
   );
@@ -252,7 +269,9 @@ export async function resumeSession(id: string): Promise<ReturnType<typeof publi
     }
     await tmuxKill(row.tmux_name);
   }
-  await launch(repo, row.id, row.branch, row.agent_cli, row.model, false);
+  const branch = await defaultBranch(repo.local_path);
+  db().prepare("UPDATE agent_sessions SET branch = ? WHERE id = ?").run(branch, row.id);
+  await launch(repo, row.id, branch, row.agent_cli, row.model, false);
   setState(row.id, "working", "");
   const text = "Reattached a new process with the original CLI. Previous tmux pane had exited.";
   db().prepare("UPDATE agent_sessions SET last_agent_message = ? WHERE id = ?").run(text, row.id);

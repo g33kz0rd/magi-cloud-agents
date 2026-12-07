@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { ensureAgentConfigs } from "./agent-config.js";
 import { ensureSetupToken, issueSetupToken } from "./auth.js";
 import { buildApp } from "./app.js";
 import { loadConfig } from "./config.js";
@@ -19,6 +20,7 @@ if (process.argv[2] === "setup-token") {
   process.exit(0);
 }
 
+ensureAgentConfigs();
 const setupFile = ensureSetupToken();
 await reconcileSessions();
 pumpJobs();

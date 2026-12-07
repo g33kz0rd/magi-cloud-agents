@@ -64,18 +64,16 @@ export function buildMcpServer(): McpServer {
         plan_md: z.string().min(1).describe("Markdown plan to execute"),
         mockup_html: z.string().optional().describe("Optional HTML mockup reference"),
         agent_cli: z.enum(["opencode", "cursor-cli"]).default("opencode"),
-        branch: z.string().optional().describe("Branch to create or checkout"),
         model: z.string().optional().describe("Model override"),
       },
     },
-    async ({ repo, plan_md, mockup_html, agent_cli, branch, model }) => {
+    async ({ repo, plan_md, mockup_html, agent_cli, model }) => {
       try {
         const ack = await executePlan({
           repo,
           plan_md,
           mockup_html: mockup_html ?? null,
           agent_cli,
-          branch: branch ?? null,
           model: model ?? null,
         });
         return text({
