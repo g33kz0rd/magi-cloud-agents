@@ -31,4 +31,5 @@ await app.listen({ host: cfg.host, port: cfg.port });
 app.log.info(`cloud-agent listening on ${cfg.host}:${cfg.port}`);
 app.log.info(`public url ${cfg.publicUrl}`);
 app.log.info(`google oauth ${cfg.googleClientId ? "configured" : "not configured"}`);
+app.log.info(`lan password ${cfg.lanPassword ? "configured" : "not configured"}`);
 if (setupFile) app.log.info(`setup token file ${setupFile}`);

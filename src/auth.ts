@@ -6,6 +6,7 @@ import type { FastifyReply, FastifyRequest } from "fastify";
 import { config } from "./context.js";
 import { db } from "./db.js";
 import { HttpError } from "./errors.js";
+import { lanRequestAllowed } from "./lan.js";
 import { safeEqual, sha256 } from "./crypto.js";
 
 const COOKIE = "ca_session";
@@ -22,6 +23,15 @@ interface WebSessionRow {
 
 let setupFails = 0;
 let setupLockedUntil = 0;
+let lanFails = 0;
+let lanLockedUntil = 0;
+
+export function lanLoginAllowed(request: FastifyRequest): boolean {
+  if (!config().lanPassword) return false;
+  const forwarded = request.headers["x-forwarded-for"];
+  const hops = Array.isArray(forwarded) ? forwarded : forwarded ? forwarded.split(",") : [];
+  return lanRequestAllowed(request.headers.host || "", request.socket.remoteAddress || "", hops);
+}
 
 export function googleEnabled(): boolean {
   const cfg = config();
@@ -68,6 +78,31 @@ export async function finishGoogleLogin(code: string, state: string): Promise<st
     throw new HttpError(403, "This Google account is not allowed");
   }
   return createWebSession(email);
+}
+
+function passwordMatches(email: string, password: string): boolean {
+  const now = Date.now();
+  if (now < lanLockedUntil) throw new HttpError(429, "Too many attempts. Wait a minute and try again.");
+  const cfg = config();
+  const expected = cfg.lanPassword;
+  if (!expected) throw new HttpError(503, "Local password login is not configured");
+  const emailOk = email.trim().toLowerCase() === cfg.allowedEmail;
+  const passwordOk = safeEqual(sha256(password), sha256(expected));
+  if (emailOk && passwordOk) {
+    lanFails = 0;
+    return true;
+  }
+  lanFails += 1;
+  if (lanFails >= 5) {
+    lanFails = 0;
+    lanLockedUntil = now + 60_000;
+  }
+  return false;
+}
+
+export function loginWithPassword(email: string, password: string): string {
+  if (!passwordMatches(email, password)) throw new HttpError(401, "Email or password was not accepted");
+  return createWebSession(config().allowedEmail);
 }
 
 export function loginWithSetupToken(token: string): string {
@@ -118,13 +153,13 @@ function createWebSession(email: string): string {
   return id;
 }
 
-export function setSessionCookie(reply: FastifyReply, sessionId: string): void {
+export function setSessionCookie(reply: FastifyReply, sessionId: string, secure?: boolean): void {
   const cfg = config();
   reply.setCookie(COOKIE, sessionId, {
     httpOnly: true,
     sameSite: "lax",
     path: "/",
-    secure: cfg.secureCookies,
+    secure: secure ?? cfg.secureCookies,
     maxAge: Math.floor(cfg.sessionTtlMs / 1000),
   });
 }
@@ -138,8 +173,20 @@ export function destroyRequestSession(request: FastifyRequest): void {
   if (id) db().prepare("DELETE FROM web_sessions WHERE id = ?").run(id);
 }
 
+function identifyBasic(request: FastifyRequest, token: string): Identity | null {
+  if (!lanLoginAllowed(request)) return null;
+  const decoded = Buffer.from(token, "base64").toString("utf8");
+  const sep = decoded.indexOf(":");
+  if (sep < 1) return null;
+  if (!passwordMatches(decoded.slice(0, sep), decoded.slice(sep + 1))) return null;
+  return { email: config().allowedEmail };
+}
+
 export async function identify(request: FastifyRequest): Promise<Identity | null> {
   const header = request.headers.authorization;
+  if (header?.toLowerCase().startsWith("basic ")) {
+    return identifyBasic(request, header.slice(6).trim());
+  }
   if (header?.toLowerCase().startsWith("bearer ")) {
     return identifyBearer(header.slice(7).trim());
   }

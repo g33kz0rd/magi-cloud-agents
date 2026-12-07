@@ -80,11 +80,13 @@ npm prune --omit=dev
 if [[ ! -s /etc/cloud-agent.env ]]; then
   KEY="$(openssl rand -hex 32)"
   TOKEN="$(openssl rand -hex 32)"
+  LAN_PASS="$(openssl rand -hex 24)"
   sudo tee /etc/cloud-agent.env >/dev/null <<EOF
 HOST=0.0.0.0
 PORT=4000
 PUBLIC_URL=http://${DEPLOY_HOST}:4000
 ALLOWED_GOOGLE_EMAIL=im.geekah@gmail.com
+LAN_LOGIN_PASSWORD=${LAN_PASS}
 GOOGLE_CLIENT_ID=
 GOOGLE_CLIENT_SECRET=
 MASTER_ENCRYPTION_KEY=${KEY}
@@ -97,6 +99,10 @@ EOF
   sudo chmod 640 /etc/cloud-agent.env
 else
   sudo sed -i "s#^PUBLIC_URL=.*#PUBLIC_URL=http://${DEPLOY_HOST}:4000#" /etc/cloud-agent.env
+  if ! sudo grep -q '^LAN_LOGIN_PASSWORD=.' /etc/cloud-agent.env; then
+    LAN_PASS="$(openssl rand -hex 24)"
+    echo "LAN_LOGIN_PASSWORD=${LAN_PASS}" | sudo tee -a /etc/cloud-agent.env >/dev/null
+  fi
 fi
 
 NODE="$(readlink -f "$(command -v node)")"

@@ -13,6 +13,7 @@ export interface Config {
   dataDir: string;
   reposRoot: string;
   internalToken: string;
+  lanPassword: string;
   sessionTtlMs: number;
   secureCookies: boolean;
 }
@@ -34,7 +35,30 @@ function readOrCreateSecret(file: string, bytes: number): string {
   return value;
 }
 
+function loadDotEnv(): void {
+  const file = path.join(process.cwd(), ".env");
+  if (!fs.existsSync(file)) return;
+  for (const line of fs.readFileSync(file, "utf8").split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    const eq = trimmed.indexOf("=");
+    if (eq <= 0) continue;
+    const key = trimmed.slice(0, eq).trim();
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) continue;
+    if (process.env[key]) continue;
+    let value = trimmed.slice(eq + 1).trim();
+    if (
+      (value.startsWith('"') && value.endsWith('"')) ||
+      (value.startsWith("'") && value.endsWith("'"))
+    ) {
+      value = value.slice(1, -1);
+    }
+    process.env[key] = value;
+  }
+}
+
 export function loadConfig(): Config {
+  loadDotEnv();
   const dataDir = process.env.DATA_DIR || path.join(process.cwd(), "data");
   fs.mkdirSync(dataDir, { recursive: true });
 
@@ -62,6 +86,7 @@ export function loadConfig(): Config {
     dataDir,
     reposRoot: process.env.REPOS_ROOT || path.join(dataDir, "repos"),
     internalToken,
+    lanPassword: process.env.LAN_LOGIN_PASSWORD?.trim() || "",
     sessionTtlMs: (Number.isFinite(ttlHours) && ttlHours > 0 ? ttlHours : 168) * 60 * 60 * 1000,
     secureCookies: publicUrl.startsWith("https://"),
   };

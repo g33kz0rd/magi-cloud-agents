@@ -65,6 +65,8 @@ try {
     "--exclude",
     "data",
     "--exclude",
+    ".env",
+    "--exclude",
     ".deploy.tgz",
     "-C",
     root,

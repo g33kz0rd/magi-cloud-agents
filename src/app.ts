@@ -12,7 +12,9 @@ import {
   finishGoogleLogin,
   googleEnabled,
   identify,
+  lanLoginAllowed,
   listMcpKeys,
+  loginWithPassword,
   loginWithSetupToken,
   revokeMcpKey,
   setSessionCookie,
@@ -43,6 +45,7 @@ function publicPath(url: string): string {
 
 function needsAuth(url: string): boolean {
   const pathname = publicPath(url);
+  if (pathname === "/api/auth/config") return false;
   return pathname.startsWith("/api/");
 }
 
@@ -98,8 +101,9 @@ export async function buildApp() {
     return reply.type("text/html; charset=utf-8").header("cache-control", "no-store").send(fs.readFileSync(indexHtml));
   });
 
-  app.get("/api/auth/config", async () => ({
+  app.get("/api/auth/config", async (request) => ({
     google: googleEnabled(),
+    lan_login: lanLoginAllowed(request),
     allowed_email: config().allowedEmail,
     public_url: config().publicUrl,
     mcp_url: `${config().publicUrl}/mcp`,
@@ -120,7 +124,7 @@ export async function buildApp() {
       if (query.error) throw new HttpError(401, query.error);
       if (!query.code || !query.state) throw new HttpError(400, "Missing Google login code");
       const sessionId = await finishGoogleLogin(query.code, query.state);
-      setSessionCookie(reply, sessionId);
+      setSessionCookie(reply, sessionId, request.protocol === "https");
       return reply.redirect("/");
     } catch (err) {
       const message = err instanceof HttpError ? err.message : "Login failed";
@@ -128,11 +132,25 @@ export async function buildApp() {
     }
   });
 
+  app.post("/auth/login", async (request, reply) => {
+    try {
+      if (!lanLoginAllowed(request)) {
+        throw new HttpError(403, "Password login is only available on the local network");
+      }
+      const body = request.body as { email?: string; password?: string };
+      const sessionId = loginWithPassword(body.email || "", body.password || "");
+      setSessionCookie(reply, sessionId, request.protocol === "https");
+      return { ok: true, email: config().allowedEmail };
+    } catch (err) {
+      sendError(reply, err, request.log);
+    }
+  });
+
   app.post("/auth/setup", async (request, reply) => {
     try {
       const body = request.body as { token?: string };
       const sessionId = loginWithSetupToken(body.token || "");
-      setSessionCookie(reply, sessionId);
+      setSessionCookie(reply, sessionId, request.protocol === "https");
       return { ok: true, email: config().allowedEmail };
     } catch (err) {
       sendError(reply, err, request.log);

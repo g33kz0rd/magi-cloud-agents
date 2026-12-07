@@ -39,6 +39,13 @@
       </div>
       <p class="text-sm text-zinc-400 mb-4">Signed in only as <span id="allowed-email" class="font-mono text-emerald-400">im.geekah@gmail.com</span>.</p>
       <p id="login-error" class="hidden mb-4 text-xs text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-lg px-3 py-2"></p>
+      <form id="lan-login-form" class="hidden space-y-2">
+        <label class="block text-xs text-zinc-400" for="lan-email">Email</label>
+        <input id="lan-email" type="email" autocomplete="username" required class="w-full bg-surface-950 border border-surface-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500" />
+        <label class="block text-xs text-zinc-400" for="lan-password">Password</label>
+        <input id="lan-password" type="password" autocomplete="current-password" required class="w-full bg-surface-950 border border-surface-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500" />
+        <button class="w-full py-2.5 text-sm font-medium rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white" type="submit">Sign in</button>
+      </form>
       <a id="google-login" href="/auth/google" class="w-full py-2.5 px-4 bg-white hover:bg-zinc-200 text-zinc-950 font-medium text-sm rounded-lg flex items-center justify-center gap-2">Continue with Google</a>
       <p id="google-hint" class="hidden mt-3 text-xs text-zinc-500">Google OAuth needs a client id and an https redirect URL. Until then, use the one-time host setup token.</p>
       <form id="setup-form" class="mt-5 space-y-2">
@@ -410,7 +417,13 @@
       }
       state.config = await api("/api/auth/config");
       document.getElementById("allowed-email").textContent = state.config.allowed_email;
-      if (!state.config.google) {
+      if (state.config.lan_login) {
+        document.getElementById("google-login").classList.add("hidden");
+        document.getElementById("google-hint").classList.add("hidden");
+        document.getElementById("setup-form").classList.add("hidden");
+        document.getElementById("lan-login-form").classList.remove("hidden");
+        document.getElementById("lan-email").value = state.config.allowed_email;
+      } else if (!state.config.google) {
         document.getElementById("google-login").classList.add("pointer-events-none", "opacity-40");
         document.getElementById("google-hint").classList.remove("hidden");
       }
@@ -429,6 +442,23 @@
         showApp(false);
       }
     }
+    document.getElementById("lan-login-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      try {
+        await api("/auth/login", {
+          method: "POST",
+          body: {
+            email: document.getElementById("lan-email").value,
+            password: document.getElementById("lan-password").value,
+          },
+        });
+        location.href = "/";
+      } catch (err) {
+        const el = document.getElementById("login-error");
+        el.textContent = err.message;
+        el.classList.remove("hidden");
+      }
+    });
     document.getElementById("setup-form").addEventListener("submit", async (event) => {
       event.preventDefault();
       try {
