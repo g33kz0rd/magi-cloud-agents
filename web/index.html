@@ -91,6 +91,7 @@
         <div class="flex items-center gap-2 shrink-0">
           <select id="model-select" class="bg-surface-900 border border-surface-700 rounded-md text-xs font-mono text-emerald-400 px-2 py-1"></select>
           <button id="pause-btn" class="px-2.5 py-1.5 text-xs rounded-md bg-surface-800 border border-surface-700">Suspend</button>
+          <button id="archive-btn" title="Archive session" class="hidden p-1.5 rounded-md bg-surface-800 border border-surface-700 text-zinc-300 hover:text-white" type="button"><svg viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7h18M5 7v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V7M9 11h6"/></svg></button>
           <button id="new-session-btn" class="px-3 py-1.5 text-xs rounded-md bg-emerald-600 hover:bg-emerald-500 text-white">New Session</button>
         </div>
       </header>
@@ -113,7 +114,16 @@
   <div id="ai-modal" class="hidden fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
     <form id="ai-form" class="bg-surface-900 border border-surface-700 rounded-xl max-w-2xl w-full p-6 max-h-[90vh] overflow-y-auto space-y-4">
       <div class="flex justify-between items-center"><h3 class="text-white font-semibold">AI providers</h3><button type="button" data-close class="text-zinc-400">✕</button></div>
-      <p class="text-xs text-zinc-400">Keys are encrypted in SQLite and injected into the session environment. Leave a key blank to keep the saved one.</p>
+      <p class="text-xs text-zinc-400">Keys are encrypted in SQLite and injected into the next session. Leave a key blank to keep the saved one.</p>
+      <details class="text-xs text-zinc-400 rounded-lg border border-surface-800 bg-surface-950 p-3">
+        <summary class="cursor-pointer text-zinc-200">How to get these keys</summary>
+        <ol class="mt-3 space-y-3 list-decimal pl-4">
+          <li><span class="text-zinc-200">Grok.</span> On Artaban the <span class="font-mono">grok</span> CLI signs in with <span class="font-mono">grok login</span> as <span class="font-mono">gik</span>. The key in this form is the xAI API key from <a class="text-emerald-400 hover:underline" href="https://console.x.ai/" target="_blank" rel="noreferrer">console.x.ai</a> → API Keys. Paste it under Grok / Composer and leave the endpoint as <span class="font-mono">https://api.x.ai/v1</span>.</li>
+          <li><span class="text-zinc-200">Claude, for OpenCode.</span> Create a key at <a class="text-emerald-400 hover:underline" href="https://console.anthropic.com/settings/keys" target="_blank" rel="noreferrer">console.anthropic.com/settings/keys</a> and paste it under Anthropic Claude. The session receives it as <span class="font-mono">ANTHROPIC_API_KEY</span>.</li>
+          <li><span class="text-zinc-200">Amazon Ergo.</span> Paste the Ergo API key and the AWS region, for example <span class="font-mono">us-east-1</span>. The session receives <span class="font-mono">ERGO_API_KEY</span> and <span class="font-mono">AWS_REGION</span>. Only needed when the model is Ergo.</li>
+        </ol>
+        <p class="mt-3">Save, then start a session. A saved key is not shown again.</p>
+      </details>
       <fieldset class="p-4 rounded-xl bg-surface-950 border border-surface-800 space-y-2">
         <legend class="text-sm text-white px-1">Amazon Ergo</legend>
         <input id="key-ergo" type="password" placeholder="API key" class="w-full bg-surface-900 border border-surface-700 rounded-lg px-3 py-1.5 text-xs font-mono" />
@@ -154,6 +164,13 @@
         <button id="clone-submit" class="px-4 py-1.5 text-xs rounded-lg bg-emerald-600 text-white">Clone</button>
       </div>
       <div id="gh-list" class="max-h-52 overflow-y-auto space-y-2 text-xs"></div>
+    </div>
+  </div>
+
+  <div id="archive-modal" class="hidden fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+    <div class="bg-surface-900 border border-surface-700 rounded-xl max-w-lg w-full p-6 space-y-3 max-h-[90vh] overflow-y-auto">
+      <div class="flex justify-between"><h3 id="archive-title" class="text-white font-semibold">Archived sessions</h3><button type="button" data-close class="text-zinc-400">✕</button></div>
+      <div id="archive-list" class="space-y-2 text-xs"></div>
     </div>
   </div>
 
@@ -225,17 +242,32 @@
         root.innerHTML = `<p class="text-xs text-zinc-500 px-2">No repositories yet.</p>`;
         return;
       }
+      const icon = (path) => `<svg viewBox="0 0 24 24" class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2">${path}</svg>`;
       root.innerHTML = state.repos.map((repo) => {
         const sessionsHtml = repo.sessions.map((session) => {
           const selected = session.session_id === state.activeId;
           const color = session.state === "working" ? "bg-emerald-400" : session.state === "error" ? "bg-red-400" : session.state === "finished" ? "bg-sky-400" : "bg-zinc-600";
-          return `<button data-session="${esc(session.session_id)}" class="w-full text-left px-2.5 py-2 rounded-lg text-xs ${selected ? "bg-surface-800 text-white border border-surface-700" : "text-zinc-400"}">
-            <div class="flex items-center gap-2"><span class="w-2 h-2 rounded-full ${color}"></span><span class="font-mono truncate">${esc(session.branch)}</span></div>
-            <div class="pl-4 mt-1 text-[10px] font-mono text-zinc-500">${esc(session.agent_cli)} · ${esc(session.state)}</div>
-          </button>`;
+          return `<div class="flex items-start gap-1 ${selected ? "bg-surface-800 text-white border border-surface-700" : "text-zinc-400"} rounded-lg px-1.5 py-1">
+            <button data-session="${esc(session.session_id)}" class="flex-1 min-w-0 text-left px-1 py-1 text-xs">
+              <div class="flex items-center gap-2"><span class="w-2 h-2 rounded-full ${color}"></span><span class="font-mono truncate">${esc(session.branch)}</span></div>
+              <div class="pl-4 mt-1 text-[10px] font-mono text-zinc-500">${esc(session.agent_cli)} · ${esc(session.state)}</div>
+            </button>
+            <button data-archive="${esc(session.session_id)}" title="Archive" class="mt-1 p-1 rounded text-zinc-500 hover:text-zinc-200 hover:bg-surface-700">${icon('<path d="M3 7h18M5 7v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V7M9 11h6"/>')}</button>
+          </div>`;
         }).join("");
+        const archived = repo.archived_sessions || [];
         const badge = repo.clone_status === "ready" ? (repo.locked ? "1/1 active" : "idle") : esc(repo.clone_status);
-        return `<section class="space-y-1"><div class="px-2 flex items-center justify-between text-xs text-zinc-400"><span class="truncate">${esc(repo.slug)}</span><span class="font-mono text-[10px]">${badge}</span></div><div class="space-y-1">${sessionsHtml}</div>${repo.clone_error ? `<p class="px-2 text-[10px] text-red-400">${esc(repo.clone_error)}</p>` : ""}</section>`;
+        const startDisabled = repo.clone_status === "ready" ? "" : "disabled";
+        return `<section class="space-y-1">
+          <div class="px-2 flex items-center gap-1 text-xs text-zinc-400">
+            <span class="truncate flex-1">${esc(repo.slug)}</span>
+            <span class="font-mono text-[10px]">${badge}</span>
+            <button data-start-repo="${esc(repo.slug)}" title="Start session" ${startDisabled} class="p-1 rounded text-emerald-400 hover:bg-surface-800 disabled:opacity-30 disabled:pointer-events-none">${icon('<path d="M12 5v14M5 12h14"/>')}</button>
+            <button data-archives="${esc(repo.slug)}" title="Archived sessions" class="p-1 rounded text-zinc-400 hover:bg-surface-800 hover:text-zinc-200 inline-flex items-center gap-0.5">${icon('<path d="M3 7h18M5 7v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V7M9 11h6"/>')}${archived.length ? `<span class="text-[10px] font-mono">${archived.length}</span>` : ""}</button>
+          </div>
+          <div class="space-y-1">${sessionsHtml}</div>
+          ${repo.clone_error ? `<p class="px-2 text-[10px] text-red-400">${esc(repo.clone_error)}</p>` : ""}
+        </section>`;
       }).join("");
     }
     function renderHeader() {
@@ -247,6 +279,7 @@
         document.getElementById("cli-badge").classList.add("hidden");
         document.getElementById("cwd-label").textContent = "Select a session to attach its tmux pane";
         document.getElementById("tmux-label").textContent = "";
+        document.getElementById("archive-btn").classList.add("hidden");
         dot.className = "w-2.5 h-2.5 rounded-full bg-zinc-600 shrink-0";
         return;
       }
@@ -262,6 +295,7 @@
       const colors = { working: "bg-emerald-400", suspended: "bg-zinc-500", finished: "bg-sky-400", error: "bg-red-400" };
       dot.className = `w-2.5 h-2.5 rounded-full shrink-0 ${colors[current.state] || "bg-zinc-500"}`;
       document.getElementById("pause-btn").textContent = current.state === "working" ? "Suspend" : "Resume";
+      document.getElementById("archive-btn").classList.remove("hidden");
       document.getElementById("cwd-label").textContent = `${current.repo.local_path} (${current.branch})`;
       document.getElementById("tmux-label").textContent = current.session_id;
       fillModels(document.getElementById("model-select"), current.model);
@@ -376,7 +410,25 @@
       }
     });
     document.getElementById("logout").addEventListener("click", async () => { await api("/auth/logout", { method: "POST", body: {} }); location.href = "/"; });
-    document.getElementById("sidebar-tree").addEventListener("click", (event) => {
+    document.getElementById("sidebar-tree").addEventListener("click", async (event) => {
+      const archive = event.target.closest("[data-archive]");
+      if (archive) {
+        try {
+          await api(`/api/sessions/${encodeURIComponent(archive.dataset.archive)}/archive`, { method: "POST", body: {} });
+          if (state.activeId === archive.dataset.archive) {
+            state.activeId = "";
+            localStorage.removeItem("ca-session");
+            if (ws) ws.close();
+          }
+          toast("Session archived.");
+          await refresh();
+        } catch (err) { toast(err.message); }
+        return;
+      }
+      const start = event.target.closest("[data-start-repo]");
+      if (start) { openSessionModal(start.dataset.startRepo); return; }
+      const archives = event.target.closest("[data-archives]");
+      if (archives) { openArchiveModal(archives.dataset.archives); return; }
       const button = event.target.closest("[data-session]");
       if (!button) return;
       state.activeId = button.dataset.session;
@@ -384,6 +436,18 @@
       renderSidebar();
       renderHeader();
       connectPty(state.activeId);
+    });
+    document.getElementById("archive-btn").addEventListener("click", async () => {
+      const current = active();
+      if (!current) return;
+      try {
+        await api(`/api/sessions/${encodeURIComponent(current.session_id)}/archive`, { method: "POST", body: {} });
+        state.activeId = "";
+        localStorage.removeItem("ca-session");
+        if (ws) ws.close();
+        toast("Session archived.");
+        await refresh();
+      } catch (err) { toast(err.message); }
     });
     document.getElementById("pause-btn").addEventListener("click", async () => {
       const current = active();
@@ -481,15 +545,45 @@
     }
     document.getElementById("pick-opencode").addEventListener("click", () => { state.cli = "opencode"; paintCli(); });
     document.getElementById("pick-cursor").addEventListener("click", () => { state.cli = "cursor-cli"; paintCli(); });
-    document.getElementById("new-session-btn").addEventListener("click", () => {
+    function openSessionModal(slug) {
       const ready = state.repos.filter((repo) => repo.clone_status === "ready");
       document.getElementById("session-repo").innerHTML = ready.map((repo) => `<option value="${esc(repo.slug)}">${esc(repo.slug)}</option>`).join("");
+      if (slug) document.getElementById("session-repo").value = slug;
       state.cli = "opencode";
       paintCli();
       fillModels(document.getElementById("session-model"), state.providers?.default_model || "");
+      document.getElementById("session-prompt").value = "";
       document.getElementById("session-modal").classList.remove("hidden");
       paintSessionLock();
+    }
+    function openArchiveModal(slug) {
+      const repo = state.repos.find((item) => item.slug === slug);
+      const list = document.getElementById("archive-list");
+      document.getElementById("archive-title").textContent = `Archived · ${slug}`;
+      const rows = repo?.archived_sessions || [];
+      list.innerHTML = rows.length ? rows.map((session) => `<div class="flex items-center gap-2 rounded-lg border border-surface-800 px-3 py-2">
+        <div class="min-w-0 flex-1">
+          <div class="font-mono text-zinc-200 truncate">${esc(session.branch)}</div>
+          <div class="text-[10px] font-mono text-zinc-500">${esc(session.agent_cli)} · ${esc(session.updated_at || "")}</div>
+        </div>
+        <button data-reopen="${esc(session.session_id)}" class="px-2 py-1 rounded bg-emerald-600 text-white" type="button">Reopen</button>
+      </div>`).join("") : `<p class="text-zinc-500">No archived sessions for this repo.</p>`;
+      document.getElementById("archive-modal").classList.remove("hidden");
+    }
+    document.getElementById("archive-list").addEventListener("click", async (event) => {
+      const button = event.target.closest("[data-reopen]");
+      if (!button) return;
+      try {
+        const result = await api(`/api/sessions/${encodeURIComponent(button.dataset.reopen)}/resume`, { method: "POST", body: {} });
+        state.activeId = button.dataset.reopen;
+        localStorage.setItem("ca-session", state.activeId);
+        document.getElementById("archive-modal").classList.add("hidden");
+        if (result.suspended?.length) toast(`Suspended ${result.suspended.join(", ")} so this session could reopen.`);
+        await refresh();
+        connectPty(state.activeId);
+      } catch (err) { toast(err.message); }
     });
+    document.getElementById("new-session-btn").addEventListener("click", () => openSessionModal());
     function paintSessionLock() {
       const selected = state.repos.find((repo) => repo.slug === document.getElementById("session-repo").value);
       const warning = document.getElementById("lock-warning");

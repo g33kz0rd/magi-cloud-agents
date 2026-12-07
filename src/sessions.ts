@@ -20,7 +20,7 @@ export interface SessionRow {
   branch: string;
   agent_cli: AgentCli;
   model: string;
-  state: "working" | "finished" | "suspended" | "error";
+  state: "working" | "finished" | "suspended" | "error" | "archived";
   tmux_name: string;
   last_agent_message: string;
   error_message: string | null;
@@ -247,6 +247,18 @@ async function freeze(row: SessionRow): Promise<void> {
     await signalPane(row.tmux_name, "STOP");
   }
   setState(row.id, "suspended", row.error_message || "");
+}
+
+export async function archiveSession(id: string): Promise<ReturnType<typeof publicSession>> {
+  const row = requireSession(id);
+  if (row.state === "archived") return publicSession(row);
+  if (await tmuxHas(row.tmux_name)) {
+    const text = await capturePane(row.tmux_name);
+    if (text) db().prepare("UPDATE agent_sessions SET last_agent_message = ? WHERE id = ?").run(text, row.id);
+    await tmuxKill(row.tmux_name);
+  }
+  setState(row.id, "archived", "");
+  return publicSession(requireSession(id));
 }
 
 export async function suspendSession(id: string): Promise<ReturnType<typeof publicSession>> {

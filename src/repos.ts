@@ -209,7 +209,8 @@ export function publicRepo(row: RepoRow) {
     clone_error: row.clone_error,
     active_session_id: active?.session_id || null,
     locked: Boolean(active),
-    sessions,
+    sessions: sessions.filter((session) => session.state !== "archived"),
+    archived_sessions: sessions.filter((session) => session.state === "archived"),
     created_at: row.created_at,
     updated_at: row.updated_at,
   };
