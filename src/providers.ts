@@ -81,6 +81,7 @@ export function providerPublic(): {
   claude: { configured: boolean };
   grok: { configured: boolean; endpoint: string };
   default_model: string;
+  default_agent: ModelCli;
 } {
   const mantle = metaOf(readRow("mantle"), "mantle");
   const grok = metaOf(readRow("grok"), "grok");
@@ -89,6 +90,7 @@ export function providerPublic(): {
     claude: { configured: providerConfigured("claude") },
     grok: { configured: providerConfigured("grok"), endpoint: grok.endpoint || "https://api.x.ai/v1" },
     default_model: defaultModel(),
+    default_agent: defaultAgent(),
   };
 }
 
@@ -108,6 +110,17 @@ export function defaultModel(): string {
   return row?.value || "";
 }
 
+export function normalizeDefaultAgent(value: string | null | undefined): ModelCli {
+  return value === "opencode" ? "opencode" : "cursor-cli";
+}
+
+export function defaultAgent(): ModelCli {
+  const row = db().prepare("SELECT value FROM settings WHERE key = ?").get("default_agent") as
+    | { value: string }
+    | undefined;
+  return normalizeDefaultAgent(row?.value);
+}
+
 export function assertModelAllowed(model: string | null | undefined): string {
   const chosen = (model || defaultModel() || "").trim();
   if (!chosen) return "";
@@ -124,6 +137,7 @@ export function saveProviders(input: {
   claude?: { api_key?: string; clear?: boolean };
   grok?: { api_key?: string; endpoint?: string; clear?: boolean };
   default_model?: string;
+  default_agent?: string;
 }): void {
   saveOne("mantle", input.mantle?.api_key, input.mantle?.clear === true, {
     region: input.mantle?.region?.trim() || undefined,
@@ -140,6 +154,15 @@ export function saveProviders(input: {
         "INSERT INTO settings (key, value) VALUES ('default_model', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
       )
       .run(model);
+  }
+  if (input.default_agent !== undefined) {
+    const agent = input.default_agent.trim();
+    if (agent !== "opencode" && agent !== "cursor-cli") throw new HttpError(400, "Invalid default agent");
+    db()
+      .prepare(
+        "INSERT INTO settings (key, value) VALUES ('default_agent', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+      )
+      .run(agent);
   }
 }
 

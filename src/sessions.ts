@@ -10,7 +10,7 @@ import { db } from "./db.js";
 import { HttpError } from "./errors.js";
 import { ignorePlanDir } from "./git.js";
 import { run } from "./proc.js";
-import { assertModelAllowed, defaultModel, providerEnv, resolveCatalogModel } from "./providers.js";
+import { assertModelAllowed, defaultAgent, defaultModel, providerEnv, resolveCatalogModel } from "./providers.js";
 import { findRepo, type RepoRow } from "./repos.js";
 import { capturePane, isPaneStopped, paneState, sendKeys, shellQuote, signalPane, tmuxHas, tmuxKill, tmuxNew, tmuxPersist } from "./tmux.js";
 
@@ -92,7 +92,8 @@ async function startSession(
   if (repo.clone_status !== "ready") {
     throw new HttpError(409, `Repository is not ready (${repo.clone_status})`);
   }
-  const cli: AgentCli = input.agent_cli === "cursor-cli" ? "cursor-cli" : "opencode";
+  const cli: AgentCli =
+    input.agent_cli === "cursor-cli" || input.agent_cli === "opencode" ? input.agent_cli : defaultAgent();
   const model = assertModelAllowed(resolveCatalogModel(input.model, cli, defaultModel()));
   if (!model) throw new HttpError(400, "Pick a model for this CLI");
   const id = `sess_${randomBytes(4).toString("hex")}`;

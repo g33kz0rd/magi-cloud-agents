@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
 import { commandModel, cursorLocalEnv, newAgentSessionId, OPENCODE_SESSION_ID, openCodeModel, resolvedCommand } from "./agents.js";
-import { resolveCatalogModel } from "./providers.js";
+import { normalizeDefaultAgent, resolveCatalogModel } from "./providers.js";
 
 test("opencode session ids start with ses_ and are 64 hex characters", () => {
   const id = newAgentSessionId("opencode");
@@ -36,6 +36,14 @@ test("cursor cli command starts on this computer when grok is installed", async 
   assert.equal(command.args.includes("--trust"), true);
   assert.equal(command.args.at(-1), "hello");
   assert.equal(command.promptInArgs, true);
+});
+
+test("a new session defaults to cursor-cli unless settings choose opencode", () => {
+  assert.equal(normalizeDefaultAgent(undefined), "cursor-cli");
+  assert.equal(normalizeDefaultAgent(""), "cursor-cli");
+  assert.equal(normalizeDefaultAgent("cursor-cli"), "cursor-cli");
+  assert.equal(normalizeDefaultAgent("opencode"), "opencode");
+  assert.equal(normalizeDefaultAgent("grok"), "cursor-cli");
 });
 
 test("cursor cli starts on a grok or composer model", () => {

@@ -149,6 +149,7 @@
         <input id="endpoint-grok" placeholder="https://api.x.ai/v1" class="w-full bg-surface-900 border border-surface-700 rounded-lg px-3 py-1.5 text-xs font-mono" />
         <label class="text-xs text-zinc-400"><input id="clear-grok" type="checkbox" /> Clear saved key</label>
       </fieldset>
+      <label class="block text-xs text-zinc-400">Default agent for new sessions<select id="default-agent" class="mt-1 w-full bg-surface-950 border border-surface-700 rounded-lg px-3 py-2 text-xs font-mono text-emerald-400"><option value="cursor-cli">cursor-cli</option><option value="opencode">opencode</option></select></label>
       <label class="block text-xs text-zinc-400">Default model<select id="default-model" class="mt-1 w-full bg-surface-950 border border-surface-700 rounded-lg px-3 py-2 text-xs font-mono text-emerald-400"></select></label>
       <div class="border-t border-surface-800 pt-4 space-y-2">
         <div class="flex items-center justify-between">
@@ -194,7 +195,7 @@
       <p id="cli-note" class="text-[11px] text-zinc-500">The prompt is sent to the agent on the default branch. It commits there and pushes. No pull requests. If another session is working, this one waits until that session stops, then starts.</p>
       <textarea id="session-prompt" required rows="6" placeholder="What should the agent do?" class="w-full bg-surface-950 border border-surface-700 rounded-lg px-3 py-2 text-sm"></textarea>
       <select id="session-model" class="w-full bg-surface-950 border border-surface-700 rounded-lg px-3 py-2 text-xs font-mono text-emerald-400"></select>
-      <div class="flex justify-end gap-2"><button type="button" data-close class="px-3 py-1.5 text-xs rounded-lg bg-surface-800">Cancel</button><button id="test-btn" type="button" class="px-4 py-1.5 text-xs rounded-lg bg-surface-800 border border-surface-700">Test</button><button id="launch-btn" class="px-4 py-1.5 text-xs rounded-lg bg-emerald-600 text-white">Start</button></div>
+      <div class="flex justify-end items-center gap-2"><span class="mr-auto text-[11px] text-zinc-500">Ctrl+Enter to start</span><button type="button" data-close class="px-3 py-1.5 text-xs rounded-lg bg-surface-800">Cancel</button><button id="test-btn" type="button" class="px-4 py-1.5 text-xs rounded-lg bg-surface-800 border border-surface-700">Test</button><button id="launch-btn" class="px-4 py-1.5 text-xs rounded-lg bg-emerald-600 text-white">Start</button></div>
     </form>
   </div>
 
@@ -202,7 +203,7 @@
   <script src="https://cdn.jsdelivr.net/npm/xterm-addon-fit@0.8.0/lib/xterm-addon-fit.min.js"></script>
   <script>
     const TEST_PROMPT = "test123";
-    const state = { email: "", repos: [], models: [], providers: null, host: null, activeId: localStorage.getItem("ca-session") || "", cli: "opencode", config: null };
+    const state = { email: "", repos: [], models: [], providers: null, host: null, activeId: localStorage.getItem("ca-session") || "", cli: "cursor-cli", config: null };
     let term = null, fit = null, ws = null, connectedId = "";
 
     function esc(value) {
@@ -252,6 +253,9 @@
     }
     function active() {
       return sessions().find((session) => session.session_id === state.activeId) || null;
+    }
+    function defaultAgent() {
+      return state.providers?.default_agent === "opencode" ? "opencode" : "cursor-cli";
     }
     function modelsFor(cli) {
       if (!cli) return state.models;
@@ -569,6 +573,7 @@
       paintKey("mantle", state.providers.mantle.configured);
       paintKey("claude", state.providers.claude.configured);
       paintKey("grok", state.providers.grok.configured);
+      document.getElementById("default-agent").value = defaultAgent();
       fillModels(document.getElementById("default-model"), state.providers.default_model, null, false);
       document.getElementById("mcp-url").textContent = state.config.mcp_url;
       const keys = await api("/api/mcp-keys");
@@ -596,6 +601,7 @@
           claude: { clear: document.getElementById("clear-claude").checked },
           grok: { endpoint: document.getElementById("endpoint-grok").value, clear: document.getElementById("clear-grok").checked },
           default_model: document.getElementById("default-model").value,
+          default_agent: document.getElementById("default-agent").value,
         };
         const mantle = readKey("mantle");
         const claude = readKey("claude");
@@ -661,7 +667,7 @@
       const ready = state.repos.filter((repo) => repo.clone_status === "ready");
       document.getElementById("session-repo").innerHTML = ready.map((repo) => `<option value="${esc(repo.slug)}">${esc(repo.slug)}</option>`).join("");
       if (slug) document.getElementById("session-repo").value = slug;
-      state.cli = "opencode";
+      state.cli = defaultAgent();
       paintCli();
       fillModels(document.getElementById("session-model"), state.providers?.default_model || "", state.cli, true);
       document.getElementById("session-prompt").value = "";
@@ -736,6 +742,12 @@
       try {
         await launchSession(document.getElementById("session-prompt").value);
       } catch (err) { toast(err.message, { sticky: true }); }
+    });
+    document.addEventListener("keydown", (event) => {
+      if (document.getElementById("session-modal").classList.contains("hidden")) return;
+      if (event.key !== "Enter" || !event.ctrlKey || event.shiftKey || event.altKey || event.repeat) return;
+      event.preventDefault();
+      document.getElementById("session-form").requestSubmit();
     });
     boot();
   </script>

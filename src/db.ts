@@ -124,6 +124,14 @@ function migrate(database: Database.Database): void {
   } else if (setting?.value === "composer/composer-1") {
     database.prepare("UPDATE settings SET value = ? WHERE key = 'default_model'").run("composer-2.5");
   }
+  const agent = database.prepare("SELECT value FROM settings WHERE key = 'default_agent'").get() as
+    | { value: string }
+    | undefined;
+  if (!agent) {
+    database.prepare("INSERT INTO settings (key, value) VALUES ('default_agent', 'cursor-cli')").run();
+  } else if (agent.value !== "opencode" && agent.value !== "cursor-cli") {
+    database.prepare("UPDATE settings SET value = 'cursor-cli' WHERE key = 'default_agent'").run();
+  }
   database.prepare("UPDATE agent_sessions SET model = 'bedrock-mantle-oss/moonshot.kimi-k3' WHERE model LIKE 'amazon-ergo/%'").run();
   database.prepare("UPDATE agent_sessions SET model = 'grok-4.7' WHERE model = 'xai/grok-3'").run();
   database.prepare("UPDATE agent_sessions SET model = 'composer-2.5' WHERE model = 'composer/composer-1'").run();
