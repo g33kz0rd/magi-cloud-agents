@@ -26,6 +26,7 @@ export interface SessionRow {
   tmux_name: string;
   last_agent_message: string;
   error_message: string | null;
+  queued: number;
   created_at: string;
   updated_at: string;
 }
@@ -41,12 +42,25 @@ export interface StartInput {
 }
 
 let poller: NodeJS.Timeout | null = null;
+let gate: Promise<void> = Promise.resolve();
+let promoteAgain = false;
+let promoting = false;
+
+function withGate<T>(task: () => Promise<T>): Promise<T> {
+  const run = gate.then(task, task);
+  gate = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run;
+}
 
 export async function executePlan(input: StartInput): Promise<{
   session_id: string;
   branch: string;
   agent_cli: AgentCli;
   suspended: string[];
+  queued: boolean;
 }> {
   if (!input.plan_md?.trim()) throw new HttpError(400, "plan_md is required");
   return startSession(input, { mode: "plan" });
@@ -57,6 +71,7 @@ export async function createSession(input: StartInput): Promise<{
   branch: string;
   agent_cli: AgentCli;
   suspended: string[];
+  queued: boolean;
 }> {
   const prompt = input.prompt?.trim() || "";
   if (!prompt) throw new HttpError(400, "prompt is required");
@@ -71,6 +86,7 @@ async function startSession(
   branch: string;
   agent_cli: AgentCli;
   suspended: string[];
+  queued: boolean;
 }> {
   const repo = findRepo(input.repo);
   if (repo.clone_status !== "ready") {
@@ -84,37 +100,135 @@ async function startSession(
   const title = sessionTitle(kind.mode === "prompt" ? kind.prompt : input.plan_md || "");
   const branch = await defaultBranch(repo.local_path);
   if (!validBranch(branch)) throw new HttpError(400, "Invalid branch name");
-  if (kind.mode === "prompt") {
-    const running = db()
-      .prepare("SELECT branch FROM agent_sessions WHERE repo_id = ? AND state = 'working' LIMIT 1")
-      .get(repo.id) as { branch: string } | undefined;
-    if (running) {
-      throw new HttpError(409, `An agent is still working on ${repo.slug}. Wait until it is idle.`);
+  return withGate(async () => {
+    const running =
+      kind.mode === "prompt"
+        ? (db()
+            .prepare(
+              "SELECT id FROM agent_sessions WHERE repo_id = ? AND (state = 'working' OR queued = 2) LIMIT 1",
+            )
+            .get(repo.id) as { id: string } | undefined)
+        : undefined;
+    const hold = Boolean(running);
+    const suspended = kind.mode === "plan" ? await suspendOthers(repo.id) : [];
+    const now = new Date().toISOString();
+    db()
+      .prepare(
+        `INSERT INTO agent_sessions
+          (id, repo_id, branch, agent_cli, model, state, tmux_name, title, agent_session_id, last_agent_message, error_message, created_at, updated_at, queued)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', NULL, ?, ?, ?)`,
+      )
+      .run(
+        id,
+        repo.id,
+        branch,
+        cli,
+        model,
+        hold ? "waiting" : "working",
+        id,
+        title,
+        agentSessionId,
+        now,
+        now,
+        hold ? 1 : 0,
+      );
+    if (hold && kind.mode === "prompt") {
+      ignorePlanDir(repo.local_path);
+      const dir = path.join(config().dataDir, "sessions", id);
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, "prompt.txt"), kind.prompt, { mode: 0o600 });
+      return { session_id: id, branch, agent_cli: cli, suspended, queued: true };
+    }
+    try {
+      if (kind.mode === "plan") writePlan(repo.local_path, input.plan_md || "", input.mockup_html || "");
+      else ignorePlanDir(repo.local_path);
+      await launch(repo, id, branch, cli, model, kind.mode === "plan", kind.mode === "prompt" ? kind.prompt : "", {
+        id: agentSessionId,
+        reattach: false,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "failed to start session";
+      setState(id, "error", message);
+      throw new HttpError(500, message);
+    }
+    return { session_id: id, branch, agent_cli: cli, suspended, queued: false };
+  });
+}
+
+function promptPath(id: string): string {
+  return path.join(config().dataDir, "sessions", id, "prompt.txt");
+}
+
+function claimQueued(row: SessionRow): boolean {
+  const result = db()
+    .prepare(
+      `UPDATE agent_sessions
+       SET queued = 2, updated_at = ?
+       WHERE id = ?
+         AND queued = 1
+         AND state = 'waiting'
+         AND NOT EXISTS (
+           SELECT 1 FROM agent_sessions
+           WHERE repo_id = ? AND id != ? AND (state = 'working' OR queued = 2)
+         )`,
+    )
+    .run(new Date().toISOString(), row.id, row.repo_id, row.id);
+  return result.changes === 1;
+}
+
+async function promoteOnce(): Promise<void> {
+  const rows = db()
+    .prepare("SELECT * FROM agent_sessions WHERE queued = 1 AND state = 'waiting' ORDER BY created_at")
+    .all() as SessionRow[];
+  const seen = new Set<string>();
+  for (const row of rows) {
+    if (seen.has(row.repo_id)) continue;
+    if (!claimQueued(row)) {
+      seen.add(row.repo_id);
+      continue;
+    }
+    try {
+      const prompt = fs.readFileSync(promptPath(row.id), "utf8");
+      const repo = findRepo(row.repo_id);
+      await launch(repo, row.id, row.branch, row.agent_cli, row.model, false, prompt, {
+        id: row.agent_session_id,
+        reattach: false,
+      });
+      const started = db()
+        .prepare(
+          "UPDATE agent_sessions SET queued = 0, state = 'working', error_message = NULL, updated_at = ? WHERE id = ? AND queued = 2 AND state = 'waiting'",
+        )
+        .run(new Date().toISOString(), row.id);
+      if (started.changes === 1) seen.add(row.repo_id);
+      else if (await tmuxHas(row.tmux_name)) await tmuxKill(row.tmux_name);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "failed to start session";
+      const current = db().prepare("SELECT queued FROM agent_sessions WHERE id = ?").get(row.id) as
+        | { queued: number }
+        | undefined;
+      if (current?.queued === 2) {
+        db().prepare("UPDATE agent_sessions SET queued = 0 WHERE id = ?").run(row.id);
+        setState(row.id, "error", message);
+      }
+      console.error(`queued session ${row.id} failed to start:`, message);
     }
   }
-  const suspended = kind.mode === "plan" ? await suspendOthers(repo.id) : [];
-  const now = new Date().toISOString();
-  db()
-    .prepare(
-      `INSERT INTO agent_sessions
-        (id, repo_id, branch, agent_cli, model, state, tmux_name, title, agent_session_id, last_agent_message, error_message, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, 'working', ?, ?, ?, '', NULL, ?, ?)`,
-    )
-    .run(id, repo.id, branch, cli, model, id, title, agentSessionId, now, now);
+}
 
-  try {
-    if (kind.mode === "plan") writePlan(repo.local_path, input.plan_md || "", input.mockup_html || "");
-    else ignorePlanDir(repo.local_path);
-    await launch(repo, id, branch, cli, model, kind.mode === "plan", kind.mode === "prompt" ? kind.prompt : "", {
-      id: agentSessionId,
-      reattach: false,
-    });
-  } catch (err) {
-    const message = err instanceof Error ? err.message : "failed to start session";
-    setState(id, "error", message);
-    throw new HttpError(500, message);
+export async function promoteQueued(): Promise<void> {
+  if (promoting) {
+    promoteAgain = true;
+    return;
   }
-  return { session_id: id, branch, agent_cli: cli, suspended };
+  promoting = true;
+  try {
+    do {
+      promoteAgain = false;
+      await withGate(() => promoteOnce());
+    } while (promoteAgain);
+  } finally {
+    promoting = false;
+  }
 }
 
 function writePlan(repoDir: string, plan: string, mockup: string): void {
@@ -269,6 +383,8 @@ export async function archiveSession(id: string): Promise<ReturnType<typeof publ
     await tmuxKill(row.tmux_name);
   }
   setState(row.id, "archived", "");
+  db().prepare("UPDATE agent_sessions SET queued = 0 WHERE id = ?").run(row.id);
+  await promoteQueued();
   return publicSession(requireSession(id));
 }
 
@@ -276,12 +392,15 @@ export async function suspendSession(id: string): Promise<ReturnType<typeof publ
   const row = requireSession(id);
   if (row.state !== "working" && row.state !== "waiting") return publicSession(requireSession(id));
   await freeze(row);
+  db().prepare("UPDATE agent_sessions SET queued = 0 WHERE id = ?").run(row.id);
+  await promoteQueued();
   return publicSession(requireSession(id));
 }
 
 export async function attachSession(id: string): Promise<ReturnType<typeof publicSession>> {
   const row = requireSession(id);
   const repo = findRepo(row.repo_id);
+  if (row.queued && !(await tmuxHas(row.tmux_name))) return publicSession(row);
   if (await tmuxHas(row.tmux_name)) {
     const pane = await paneState(row.tmux_name);
     if (!pane.dead) {
@@ -308,6 +427,7 @@ export async function attachSession(id: string): Promise<ReturnType<typeof publi
 export async function resumeSession(id: string): Promise<ReturnType<typeof publicSession> & { suspended: string[] }> {
   const row = requireSession(id);
   const repo = findRepo(row.repo_id);
+  db().prepare("UPDATE agent_sessions SET queued = 0 WHERE id = ?").run(row.id);
   const suspended = await suspendOthers(repo.id, row.id);
   const session = await attachSession(id);
   return { ...session, suspended };
@@ -356,6 +476,7 @@ export function publicSession(row: SessionRow) {
     local_path: repo?.local_path || "",
     last_agent_message: row.last_agent_message,
     error_message: row.error_message,
+    queued: Boolean(row.queued),
     updated_at: row.updated_at,
   };
 }
@@ -379,6 +500,16 @@ export async function reconcileSessions(): Promise<void> {
     .prepare("SELECT * FROM agent_sessions WHERE state IN ('working', 'waiting', 'suspended')")
     .all() as SessionRow[];
   for (const row of rows) {
+    if (row.queued) {
+      if (await tmuxHas(row.tmux_name)) {
+        db().prepare("UPDATE agent_sessions SET queued = 0 WHERE id = ?").run(row.id);
+      } else if (row.queued !== 1 || row.state === "working") {
+        db()
+          .prepare("UPDATE agent_sessions SET queued = 1, state = 'waiting', error_message = NULL, updated_at = ? WHERE id = ?")
+          .run(new Date().toISOString(), row.id);
+      }
+      continue;
+    }
     if (!(await tmuxHas(row.tmux_name))) {
       if (row.state === "working" || row.state === "waiting") setState(row.id, "error", "tmux session ended");
       continue;
@@ -387,6 +518,7 @@ export async function reconcileSessions(): Promise<void> {
     if (stopped && (row.state === "working" || row.state === "waiting")) setState(row.id, "suspended", "");
     if (!stopped && row.state === "suspended") await signalPane(row.tmux_name, "STOP");
   }
+  await promoteQueued();
 }
 
 async function refreshRunning(): Promise<void> {
@@ -394,9 +526,11 @@ async function refreshRunning(): Promise<void> {
     .prepare("SELECT * FROM agent_sessions WHERE state IN ('working', 'waiting', 'suspended')")
     .all() as SessionRow[];
   for (const row of rows) await refreshOne(row);
+  await promoteQueued();
 }
 
 async function refreshOne(row: SessionRow): Promise<void> {
+  if (row.queued) return;
   if (!(await tmuxHas(row.tmux_name))) {
     if (row.state === "working" || row.state === "waiting") setState(row.id, "error", "tmux session ended");
     return;

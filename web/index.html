@@ -191,7 +191,7 @@
         <button type="button" id="pick-opencode" class="py-2 rounded-md text-xs font-mono border">opencode</button>
         <button type="button" id="pick-cursor" class="py-2 rounded-md text-xs font-mono border">cursor-cli</button>
       </div>
-      <p class="text-[11px] text-zinc-500">One session runs per repo. The prompt is sent to the agent on the default branch. It commits there and pushes. No pull requests.</p>
+      <p class="text-[11px] text-zinc-500">The prompt is sent to the agent on the default branch. It commits there and pushes. No pull requests. If another session is working, this one waits until that session stops, then starts.</p>
       <textarea id="session-prompt" required rows="6" placeholder="What should the agent do?" class="w-full bg-surface-950 border border-surface-700 rounded-lg px-3 py-2 text-sm"></textarea>
       <select id="session-model" class="w-full bg-surface-950 border border-surface-700 rounded-lg px-3 py-2 text-xs font-mono text-emerald-400"></select>
       <div class="flex justify-end gap-2"><button type="button" data-close class="px-3 py-1.5 text-xs rounded-lg bg-surface-800">Cancel</button><button id="test-btn" type="button" class="px-4 py-1.5 text-xs rounded-lg bg-surface-800 border border-surface-700">Test</button><button id="launch-btn" class="px-4 py-1.5 text-xs rounded-lg bg-emerald-600 text-white">Start</button></div>
@@ -385,6 +385,18 @@
     function sendResize() {
       if (ws && ws.readyState === 1 && term) ws.send(JSON.stringify({ type: "resize", cols: term.cols, rows: term.rows }));
     }
+    function holdForTurn(id) {
+      const holdId = `hold:${id}`;
+      if (connectedId === holdId) return;
+      if (ws) ws.close();
+      connectedId = holdId;
+      ensureTerm();
+      if (term) {
+        term.reset();
+        term.write("\r\nWaiting for the other session to stop working.\r\n");
+      }
+      document.getElementById("pty-badge").textContent = "waiting";
+    }
     function connectPty(id) {
       ensureTerm();
       if (!term) {
@@ -408,6 +420,11 @@
       renderSidebar();
       renderHeader();
       renderHost();
+      const current = active();
+      if (current?.queued) {
+        holdForTurn(current.session_id);
+        return;
+      }
       if (!state.activeId || state.activeId === connectedId) return;
       const id = state.activeId;
       try {
@@ -677,15 +694,13 @@
       const warning = document.getElementById("lock-warning");
       const launch = document.getElementById("launch-btn");
       const test = document.getElementById("test-btn");
+      launch.disabled = false;
+      test.disabled = false;
       if (selected?.locked) {
-        warning.textContent = `An agent is still working on ${selected.slug}. Wait until it is idle.`;
+        warning.textContent = `An agent is working on ${selected.slug}. This session will wait until it stops, then start.`;
         warning.classList.remove("hidden");
-        launch.disabled = true;
-        test.disabled = true;
       } else {
         warning.classList.add("hidden");
-        launch.disabled = false;
-        test.disabled = false;
       }
     }
     document.getElementById("session-repo").addEventListener("change", paintSessionLock);
@@ -699,6 +714,7 @@
       const created = await api("/api/sessions", { method: "POST", body });
       state.activeId = created.session_id;
       localStorage.setItem("ca-session", state.activeId);
+      if (created.queued) toast("Waiting for the other session to stop working.");
       if (created.suspended?.length) toast(`Suspended ${created.suspended.join(", ")}.`);
       document.getElementById("session-modal").classList.add("hidden");
       await selectSession(state.activeId);

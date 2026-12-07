@@ -21,6 +21,11 @@ export function attachPty(socket: WebSocket, request: FastifyRequest): void {
 
   try {
     const session = requireSession(id);
+    if (session.queued) {
+      send("\r\n[cloud-agent] Waiting for the other session to stop working.\r\n");
+      socket.close();
+      return;
+    }
     term = pty.spawn("tmux", ["attach-session", "-t", session.tmux_name], {
       name: "xterm-256color",
       cols: 120,
