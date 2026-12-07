@@ -86,7 +86,7 @@
           <div class="flex items-center gap-2 min-w-0">
             <span id="status-dot" class="w-2.5 h-2.5 rounded-full bg-zinc-600 shrink-0"></span>
             <h2 id="session-title" class="text-sm font-semibold text-white truncate">No session</h2>
-            <span id="repo-badge" class="hidden text-[11px] font-mono px-2 py-0.5 rounded bg-surface-800 text-zinc-400 border border-surface-700"></span>
+            <button id="repo-badge" type="button" title="Repository information" class="hidden text-[11px] font-mono px-2 py-0.5 rounded bg-surface-800 text-zinc-400 border border-surface-700 hover:text-white hover:border-zinc-500"></button>
             <span id="cli-badge" class="hidden text-[11px] font-mono px-2 py-0.5 rounded border"></span>
           </div>
         </div>
@@ -173,6 +173,27 @@
         <button id="clone-submit" class="px-4 py-1.5 text-xs rounded-lg bg-emerald-600 text-white">Clone</button>
       </div>
       <div id="gh-list" class="max-h-52 overflow-y-auto space-y-2 text-xs"></div>
+    </div>
+  </div>
+
+  <div id="repo-info-modal" class="hidden fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+    <div class="bg-surface-900 border border-surface-700 rounded-xl max-w-lg w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+      <div class="flex justify-between items-start gap-3">
+        <div class="min-w-0">
+          <h3 id="repo-info-title" class="text-white font-semibold truncate">Repository</h3>
+          <p id="repo-info-meta" class="text-[11px] font-mono text-zinc-500 truncate"></p>
+        </div>
+        <button type="button" data-close class="text-zinc-400 hover:text-white">✕</button>
+      </div>
+      <dl id="repo-info-facts" class="text-xs"></dl>
+      <div>
+        <h4 class="text-[11px] uppercase tracking-wide text-zinc-500 mb-2">Sessions</h4>
+        <div id="repo-info-sessions" class="space-y-1"></div>
+      </div>
+      <div class="flex justify-between items-center gap-2 pt-1">
+        <a id="repo-github" href="https://github.com" target="_blank" rel="noopener noreferrer" class="px-3 py-1.5 text-xs rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white">Open on GitHub</a>
+        <button type="button" data-close class="px-3 py-1.5 text-xs rounded-lg bg-surface-800">Close</button>
+      </div>
     </div>
   </div>
 
@@ -322,7 +343,7 @@
         const startDisabled = repo.clone_status === "ready" ? "" : "disabled";
         return `<section class="space-y-1">
           <div class="px-2 flex items-center gap-1 text-xs text-zinc-400">
-            <span class="truncate flex-1">${esc(repo.slug)}</span>
+            <button type="button" data-repo-info="${esc(repo.slug)}" title="Repository information" class="truncate flex-1 min-w-0 text-left bg-transparent text-zinc-200 hover:text-white">${esc(repo.slug)}</button>
             <span class="font-mono text-[10px]">${badge}</span>
             <button data-start-repo="${esc(repo.slug)}" title="Start session" ${startDisabled} class="p-1 rounded text-emerald-400 hover:bg-surface-800 disabled:opacity-30 disabled:pointer-events-none">${icon('<path d="M12 5v14M5 12h14"/>')}</button>
             <button data-archives="${esc(repo.slug)}" title="Archived sessions" class="p-1 rounded text-zinc-400 hover:bg-surface-800 hover:text-zinc-200 inline-flex items-center gap-0.5">${icon('<path d="M3 7h18M5 7v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V7M9 11h6"/>')}${archived.length ? `<span class="text-[10px] font-mono">${archived.length}</span>` : ""}</button>
@@ -348,6 +369,7 @@
       document.getElementById("session-title").textContent = sessionName(current);
       const repoBadge = document.getElementById("repo-badge");
       repoBadge.textContent = current.repo.slug;
+      repoBadge.dataset.slug = current.repo.slug;
       repoBadge.classList.remove("hidden");
       const cli = document.getElementById("cli-badge");
       cli.textContent = current.agent_cli;
@@ -523,6 +545,8 @@
       if (start) { openSessionModal(start.dataset.startRepo); return; }
       const archives = event.target.closest("[data-archives]");
       if (archives) { openArchiveModal(archives.dataset.archives); return; }
+      const info = event.target.closest("[data-repo-info]");
+      if (info) { openRepoInfo(info.dataset.repoInfo); return; }
       const button = event.target.closest("[data-session]");
       if (!button) return;
       await selectSession(button.dataset.session);
@@ -674,6 +698,73 @@
       document.getElementById("session-modal").classList.remove("hidden");
       paintSessionLock();
     }
+    let repoInfoRequest = 0;
+    function fact(label, value) {
+      return `<div class="flex justify-between gap-4 py-1.5 border-b border-surface-800"><dt class="text-zinc-500 shrink-0">${esc(label)}</dt><dd class="text-zinc-200 text-right font-mono break-all">${esc(value || "—")}</dd></div>`;
+    }
+    function formatWhen(value) {
+      if (!value) return "";
+      const date = new Date(value);
+      return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString();
+    }
+    function gitLabel(status) {
+      if (status === "cloned_success") return "Clean on the default branch";
+      if (status === "changes_not_pushed") return "Changes not pushed";
+      if (status === "everything_pushed") return "Everything pushed";
+      if (status === "error") return "Error";
+      return status || "—";
+    }
+    function paintRepoSessions(repo) {
+      const line = (session) => `<div class="flex items-center justify-between gap-3 rounded-lg border border-surface-800 px-3 py-2"><span class="truncate text-zinc-200">${esc(sessionName(session))}</span><span class="shrink-0 font-mono text-[10px] text-zinc-500">${esc(session.agent_cli)} · ${esc(session.state)}</span></div>`;
+      const activeRows = repo.sessions || [];
+      const archived = repo.archived_sessions || [];
+      const parts = [];
+      if (activeRows.length) parts.push(activeRows.map(line).join(""));
+      if (archived.length) parts.push(`<p class="text-[10px] uppercase tracking-wide text-zinc-500 pt-2">Archived</p>${archived.map(line).join("")}`);
+      document.getElementById("repo-info-sessions").innerHTML = parts.join("") || `<p class="text-zinc-500">No sessions for this repo.</p>`;
+    }
+    async function openRepoInfo(slug) {
+      const repo = state.repos.find((item) => item.slug === slug);
+      if (!repo) return;
+      const request = ++repoInfoRequest;
+      document.getElementById("repo-info-title").textContent = repo.slug;
+      document.getElementById("repo-info-meta").textContent = repo.id;
+      const github = document.getElementById("repo-github");
+      github.href = `https://github.com/${repo.slug.split("/").map((part) => encodeURIComponent(part)).join("/")}`;
+      const base = [
+        fact("Path", repo.local_path),
+        fact("Clone", repo.clone_status),
+        fact("Lock", repo.locked ? "An agent is working" : "Idle"),
+        fact("Added", formatWhen(repo.created_at)),
+        fact("Updated", formatWhen(repo.updated_at)),
+      ];
+      if (repo.clone_error) base.push(fact("Clone error", repo.clone_error));
+      const facts = document.getElementById("repo-info-facts");
+      facts.innerHTML = repo.clone_status === "ready" ? `${base.join("")}${fact("Git", "Checking…")}` : base.join("");
+      paintRepoSessions(repo);
+      document.getElementById("repo-info-modal").classList.remove("hidden");
+      if (repo.clone_status !== "ready") return;
+      try {
+        const encoded = repo.slug.split("/").map((part) => encodeURIComponent(part)).join("/");
+        const status = await api(`/api/repos/${encoded}/status`);
+        if (request !== repoInfoRequest) return;
+        const gitFacts = [
+          fact("Branch", status.branch),
+          fact("Git", gitLabel(status.status)),
+          fact("Uncommitted files", String(status.uncommitted_files ?? 0)),
+          fact("Unpushed commits", String(status.unpushed_commits ?? 0)),
+        ];
+        if (status.error_message) gitFacts.push(fact("Git error", status.error_message));
+        facts.innerHTML = [...base, ...gitFacts].join("");
+      } catch (err) {
+        if (request !== repoInfoRequest) return;
+        facts.innerHTML = [...base, fact("Git", err.message)].join("");
+      }
+    }
+    document.getElementById("repo-badge").addEventListener("click", () => {
+      const slug = document.getElementById("repo-badge").dataset.slug;
+      if (slug) openRepoInfo(slug);
+    });
     function openArchiveModal(slug) {
       const repo = state.repos.find((item) => item.slug === slug);
       const list = document.getElementById("archive-list");
