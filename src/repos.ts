@@ -28,6 +28,7 @@ interface SessionSummary {
   agent_cli: string;
   model: string;
   state: string;
+  title: string;
   updated_at: string;
 }
 
@@ -195,7 +196,7 @@ export async function repoStatus(key: string): Promise<{ repo: string } & GitSta
 export function publicRepo(row: RepoRow) {
   const sessions = db()
     .prepare(
-      `SELECT id AS session_id, branch, agent_cli, model, state, updated_at
+      `SELECT id AS session_id, branch, agent_cli, model, state, title, updated_at
        FROM agent_sessions WHERE repo_id = ? ORDER BY created_at DESC`,
     )
     .all(row.id) as SessionSummary[];

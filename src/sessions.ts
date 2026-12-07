@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { ensureAgentConfigs } from "./agent-config.js";
@@ -20,7 +20,9 @@ export interface SessionRow {
   branch: string;
   agent_cli: AgentCli;
   model: string;
-  state: "working" | "finished" | "suspended" | "error" | "archived";
+  state: "working" | "waiting" | "finished" | "suspended" | "error" | "archived";
+  title: string;
+  agent_session_id: string;
   tmux_name: string;
   last_agent_message: string;
   error_message: string | null;
@@ -77,6 +79,8 @@ async function startSession(
   const cli: AgentCli = input.agent_cli === "cursor-cli" ? "cursor-cli" : "opencode";
   const model = assertModelAllowed(input.model);
   const id = `sess_${randomBytes(4).toString("hex")}`;
+  const agentSessionId = randomUUID();
+  const title = sessionTitle(kind.mode === "prompt" ? kind.prompt : input.plan_md || "");
   const branch = await defaultBranch(repo.local_path);
   if (!validBranch(branch)) throw new HttpError(400, "Invalid branch name");
   if (kind.mode === "prompt") {
@@ -84,10 +88,7 @@ async function startSession(
       .prepare("SELECT branch FROM agent_sessions WHERE repo_id = ? AND state = 'working' LIMIT 1")
       .get(repo.id) as { branch: string } | undefined;
     if (running) {
-      throw new HttpError(
-        409,
-        `A session is already running on ${repo.slug} (${running.branch}). Suspend it before opening another.`,
-      );
+      throw new HttpError(409, `An agent is still working on ${repo.slug}. Wait until it is idle.`);
     }
   }
   const suspended = kind.mode === "plan" ? await suspendOthers(repo.id) : [];
@@ -95,15 +96,18 @@ async function startSession(
   db()
     .prepare(
       `INSERT INTO agent_sessions
-        (id, repo_id, branch, agent_cli, model, state, tmux_name, last_agent_message, error_message, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, 'working', ?, '', NULL, ?, ?)`,
+        (id, repo_id, branch, agent_cli, model, state, tmux_name, title, agent_session_id, last_agent_message, error_message, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, 'working', ?, ?, ?, '', NULL, ?, ?)`,
     )
-    .run(id, repo.id, branch, cli, model, id, now, now);
+    .run(id, repo.id, branch, cli, model, id, title, agentSessionId, now, now);
 
   try {
     if (kind.mode === "plan") writePlan(repo.local_path, input.plan_md || "", input.mockup_html || "");
     else ignorePlanDir(repo.local_path);
-    await launch(repo, id, branch, cli, model, kind.mode === "plan", kind.mode === "prompt" ? kind.prompt : "");
+    await launch(repo, id, branch, cli, model, kind.mode === "plan", kind.mode === "prompt" ? kind.prompt : "", {
+      id: agentSessionId,
+      reattach: false,
+    });
   } catch (err) {
     const message = err instanceof Error ? err.message : "failed to start session";
     setState(id, "error", message);
@@ -130,8 +134,9 @@ async function launch(
   model: string,
   withPlan: boolean,
   userPrompt = "",
+  resume?: { id: string; reattach: boolean },
 ): Promise<void> {
-  const command = await resolvedCommand(cli, model);
+  const command = await resolvedCommand(cli, model, resume);
   const dir = path.join(config().dataDir, "sessions", id);
   fs.mkdirSync(dir, { recursive: true });
   const envFile = path.join(dir, "env");
@@ -179,6 +184,7 @@ exec "$AGENT_BIN" ${argLine}
   fs.writeFileSync(script, body, { mode: 0o700 });
   ensureAgentConfigs();
   await tmuxNew(id, repo.local_path, script);
+  if (resume?.reattach) return;
   const prompt = withPlan ? planPrompt(repo) : userPrompt.trim();
   if (!prompt) return;
   fs.writeFileSync(path.join(dir, "prompt.txt"), prompt, { mode: 0o600 });
@@ -233,7 +239,7 @@ async function suspendOthers(repoId: string, exceptId?: string): Promise<string[
   for (const row of rows) {
     if (row.id === exceptId) continue;
     await freeze(row);
-    suspended.push(row.branch);
+    suspended.push(row.title || row.branch);
   }
   return suspended;
 }
@@ -263,8 +269,34 @@ export async function archiveSession(id: string): Promise<ReturnType<typeof publ
 
 export async function suspendSession(id: string): Promise<ReturnType<typeof publicSession>> {
   const row = requireSession(id);
-  if (row.state !== "working") return publicSession(requireSession(id));
+  if (row.state !== "working" && row.state !== "waiting") return publicSession(requireSession(id));
   await freeze(row);
+  return publicSession(requireSession(id));
+}
+
+export async function attachSession(id: string): Promise<ReturnType<typeof publicSession>> {
+  const row = requireSession(id);
+  const repo = findRepo(row.repo_id);
+  if (await tmuxHas(row.tmux_name)) {
+    const pane = await paneState(row.tmux_name);
+    if (!pane.dead) {
+      if (await isPaneStopped(row.tmux_name)) await signalPane(row.tmux_name, "CONT");
+      if (row.state === "suspended" || row.state === "archived" || row.state === "error") setState(row.id, "waiting", "");
+      return publicSession(requireSession(id));
+    }
+    await tmuxKill(row.tmux_name);
+  }
+  const other = db()
+    .prepare("SELECT id FROM agent_sessions WHERE repo_id = ? AND state = 'working' AND id != ?")
+    .get(repo.id, row.id);
+  if (other) throw new HttpError(409, "An agent is still working on this repo.");
+  const branch = validBranch(row.branch) ? row.branch : await defaultBranch(repo.local_path);
+  const stored = row.agent_session_id;
+  const agentId = stored || randomUUID();
+  if (!stored) db().prepare("UPDATE agent_sessions SET agent_session_id = ? WHERE id = ?").run(agentId, row.id);
+  if (branch !== row.branch) db().prepare("UPDATE agent_sessions SET branch = ? WHERE id = ?").run(branch, row.id);
+  await launch(repo, row.id, branch, row.agent_cli, row.model, false, "", { id: agentId, reattach: Boolean(stored) });
+  setState(row.id, "waiting", "");
   return publicSession(requireSession(id));
 }
 
@@ -272,22 +304,8 @@ export async function resumeSession(id: string): Promise<ReturnType<typeof publi
   const row = requireSession(id);
   const repo = findRepo(row.repo_id);
   const suspended = await suspendOthers(repo.id, row.id);
-  if (await tmuxHas(row.tmux_name)) {
-    const pane = await paneState(row.tmux_name);
-    if (!pane.dead) {
-      if (await isPaneStopped(row.tmux_name)) await signalPane(row.tmux_name, "CONT");
-      setState(row.id, "working", "");
-      return { ...publicSession(requireSession(id)), suspended };
-    }
-    await tmuxKill(row.tmux_name);
-  }
-  const branch = await defaultBranch(repo.local_path);
-  db().prepare("UPDATE agent_sessions SET branch = ? WHERE id = ?").run(branch, row.id);
-  await launch(repo, row.id, branch, row.agent_cli, row.model, false);
-  setState(row.id, "working", "");
-  const text = "Reattached a new process with the original CLI. Previous tmux pane had exited.";
-  db().prepare("UPDATE agent_sessions SET last_agent_message = ? WHERE id = ?").run(text, row.id);
-  return { ...publicSession(requireSession(id)), suspended };
+  const session = await attachSession(id);
+  return { ...session, suspended };
 }
 
 export async function changeModel(id: string, model: string): Promise<ReturnType<typeof publicSession>> {
@@ -325,6 +343,7 @@ export function publicSession(row: SessionRow) {
     agent_cli: row.agent_cli,
     model: row.model,
     state: row.state,
+    title: row.title || "",
     tmux_name: row.tmux_name,
     local_path: repo?.local_path || "",
     last_agent_message: row.last_agent_message,
@@ -349,43 +368,197 @@ export function startPoller(): void {
 
 export async function reconcileSessions(): Promise<void> {
   const rows = db()
-    .prepare("SELECT * FROM agent_sessions WHERE state IN ('working', 'suspended')")
+    .prepare("SELECT * FROM agent_sessions WHERE state IN ('working', 'waiting', 'suspended')")
     .all() as SessionRow[];
   for (const row of rows) {
     if (!(await tmuxHas(row.tmux_name))) {
-      if (row.state === "working") setState(row.id, "error", "tmux session ended");
+      if (row.state === "working" || row.state === "waiting") setState(row.id, "error", "tmux session ended");
       continue;
     }
     const stopped = await isPaneStopped(row.tmux_name);
-    if (stopped && row.state === "working") setState(row.id, "suspended", "");
+    if (stopped && (row.state === "working" || row.state === "waiting")) setState(row.id, "suspended", "");
     if (!stopped && row.state === "suspended") await signalPane(row.tmux_name, "STOP");
   }
 }
 
 async function refreshRunning(): Promise<void> {
   const rows = db()
-    .prepare("SELECT * FROM agent_sessions WHERE state IN ('working', 'suspended')")
+    .prepare("SELECT * FROM agent_sessions WHERE state IN ('working', 'waiting', 'suspended')")
     .all() as SessionRow[];
   for (const row of rows) await refreshOne(row);
 }
 
 async function refreshOne(row: SessionRow): Promise<void> {
   if (!(await tmuxHas(row.tmux_name))) {
-    if (row.state === "working") setState(row.id, "error", "tmux session ended");
+    if (row.state === "working" || row.state === "waiting") setState(row.id, "error", "tmux session ended");
     return;
   }
-  if (row.state === "working") {
-    const pane = await paneState(row.tmux_name);
-    if (pane.dead) {
-      setState(row.id, pane.exitCode === 0 ? "finished" : "error", pane.exitCode === 0 ? "" : `agent exited ${pane.exitCode}`);
-    }
+  if (row.state === "suspended") {
+    await refreshTitle(row);
+    return;
+  }
+  const pane = await paneState(row.tmux_name);
+  if (pane.dead) {
+    setState(row.id, pane.exitCode === 0 ? "finished" : "error", pane.exitCode === 0 ? "" : `agent exited ${pane.exitCode}`);
+    return;
+  }
+  if (await isPaneStopped(row.tmux_name)) {
+    setState(row.id, "suspended", "");
+    return;
   }
   const text = await capturePane(row.tmux_name);
   if (text) {
-    db().prepare("UPDATE agent_sessions SET last_agent_message = ?, updated_at = ? WHERE id = ?").run(
-      text,
+    db().prepare("UPDATE agent_sessions SET last_agent_message = ? WHERE id = ?").run(text, row.id);
+  }
+  const busy = agentBusy(row.tmux_name, pane.pid, text);
+  if (busy === true && row.state !== "working") setState(row.id, "working", "");
+  else if (busy === false && row.state === "working") setState(row.id, "waiting", "");
+  await refreshTitle(row);
+}
+
+const activity = new Map<string, { body: string; cpu: number; quiet: number }>();
+const titleTicks = new Map<string, number>();
+
+function sessionTitle(prompt: string): string {
+  const line = prompt.split(/\r?\n/).map((part) => part.trim()).find(Boolean) || "New session";
+  return line.slice(0, 80);
+}
+
+function agentBusy(tmuxName: string, pid: number | null, text: string): boolean | null {
+  const body = text.replace(/\r/g, "").replace(/\d{1,2}:\d{2}(:\d{2})?/g, "").trim();
+  const hinted = /esc to interrupt|generating|thinking|awaiting tool|running tool/i.test(text) || /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/.test(text);
+  const stats = treeStats(pid || 0);
+  const prev = activity.get(tmuxName);
+  if (!prev) {
+    activity.set(tmuxName, { body, cpu: stats.cpu, quiet: 0 });
+    return hinted || stats.children > 0 ? true : null;
+  }
+  const changed = prev.body !== body;
+  const cpuUp = stats.cpu - prev.cpu > 10;
+  if (hinted || stats.children > 0 || changed || cpuUp) {
+    activity.set(tmuxName, { body, cpu: stats.cpu, quiet: 0 });
+    return true;
+  }
+  const quiet = prev.quiet + 1;
+  activity.set(tmuxName, { body, cpu: stats.cpu, quiet });
+  return quiet < 2 ? null : false;
+}
+
+function treeStats(root: number): { cpu: number; children: number } {
+  if (!root || !fs.existsSync("/proc")) return { cpu: 0, children: 0 };
+  const kids = new Map<number, number[]>();
+  let entries: string[] = [];
+  try {
+    entries = fs.readdirSync("/proc");
+  } catch {
+    return { cpu: procTicks(root), children: 0 };
+  }
+  for (const name of entries) {
+    if (!/^\d+$/.test(name)) continue;
+    const pid = Number(name);
+    try {
+      const stat = fs.readFileSync(`/proc/${pid}/stat`, "utf8");
+      const mark = stat.lastIndexOf(")");
+      const ppid = Number(stat.slice(mark + 2).trim().split(/\s+/)[1]);
+      const list = kids.get(ppid);
+      if (list) list.push(pid);
+      else kids.set(ppid, [pid]);
+    } catch {
+      /* process exited while scanning */
+    }
+  }
+  let cpu = 0;
+  const seen = new Set<number>();
+  const stack = [root];
+  while (stack.length) {
+    const pid = stack.pop();
+    if (pid === undefined || seen.has(pid)) continue;
+    seen.add(pid);
+    cpu += procTicks(pid);
+    for (const child of kids.get(pid) || []) stack.push(child);
+  }
+  return { cpu, children: Math.max(0, seen.size - 1) };
+}
+
+function procTicks(pid: number): number {
+  try {
+    const stat = fs.readFileSync(`/proc/${pid}/stat`, "utf8");
+    const fields = stat.slice(stat.lastIndexOf(")") + 2).trim().split(/\s+/);
+    return (Number(fields[11]) || 0) + (Number(fields[12]) || 0);
+  } catch {
+    return 0;
+  }
+}
+
+async function refreshTitle(row: SessionRow): Promise<void> {
+  if (!row.agent_session_id) return;
+  const tick = (titleTicks.get(row.id) || 0) + 1;
+  titleTicks.set(row.id, tick);
+  if (tick % 3 !== 1) return;
+  try {
+    const repo = findRepo(row.repo_id);
+    const next = row.agent_cli === "opencode"
+      ? await openCodeTitle(repo.local_path, row.agent_session_id)
+      : grokTitle(row.agent_session_id);
+    const clean = (next || "").trim().slice(0, 120);
+    if (!clean || clean === row.title) return;
+    db().prepare("UPDATE agent_sessions SET title = ?, updated_at = ? WHERE id = ?").run(
+      clean,
       new Date().toISOString(),
       row.id,
     );
+  } catch (err) {
+    console.error(`title refresh failed for ${row.id}:`, err instanceof Error ? err.message : err);
   }
+}
+
+async function openCodeTitle(dir: string, id: string): Promise<string | null> {
+  const home = process.env.HOME || "/home/gik";
+  const bundled = path.join(home, ".opencode", "bin", "opencode");
+  const bin = fs.existsSync(bundled) ? bundled : "opencode";
+  const result = await run(bin, ["session", "list", "--format", "json"], { cwd: dir, timeoutMs: 8_000 });
+  if (result.code !== 0 || !result.stdout.trim()) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(result.stdout);
+  } catch {
+    return null;
+  }
+  const list = Array.isArray(parsed)
+    ? parsed
+    : parsed && typeof parsed === "object" && Array.isArray((parsed as { sessions?: unknown[] }).sessions)
+      ? (parsed as { sessions: unknown[] }).sessions
+      : [];
+  for (const item of list) {
+    if (!item || typeof item !== "object") continue;
+    const rec = item as Record<string, unknown>;
+    const sid = String(rec.id || rec.sessionID || rec.session_id || "");
+    if (sid !== id) continue;
+    const title = rec.title || rec.name || rec.summary;
+    return typeof title === "string" ? title : null;
+  }
+  return null;
+}
+
+function grokTitle(sessionId: string): string | null {
+  const root = path.join(process.env.HOME || "/home/gik", ".grok", "sessions");
+  if (!fs.existsSync(root)) return null;
+  let groups: string[] = [];
+  try {
+    groups = fs.readdirSync(root);
+  } catch {
+    return null;
+  }
+  for (const group of groups) {
+    const file = path.join(root, group, sessionId, "summary.json");
+    if (!fs.existsSync(file)) continue;
+    try {
+      const data = JSON.parse(fs.readFileSync(file, "utf8")) as Record<string, unknown>;
+      const title = data.title || data.summary || data.name || data.generatedTitle || data.generated_title;
+      return typeof title === "string" ? title : null;
+    } catch {
+      return null;
+    }
+  }
+  return null;
 }

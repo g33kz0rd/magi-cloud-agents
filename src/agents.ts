@@ -33,7 +33,11 @@ export async function binaryExists(file: string): Promise<boolean> {
   return found.code === 0 && Boolean(found.stdout.trim());
 }
 
-export async function resolvedCommand(cli: AgentCli, model: string): Promise<{ bin: string; args: string[] }> {
+export async function resolvedCommand(
+  cli: AgentCli,
+  model: string,
+  resume?: { id: string; reattach: boolean },
+): Promise<{ bin: string; args: string[] }> {
   const bin = await existingBinary(cli);
   const help = await helpFor(bin);
   const args: string[] = [];
@@ -41,6 +45,16 @@ export async function resolvedCommand(cli: AgentCli, model: string): Promise<{ b
   const auto = ["--dangerously-skip-permissions", "--yolo", "--auto-approve"].find((flag) => help.includes(flag));
   if (auto) args.push(auto);
   if (model && /(^|\s)--model(\s|=|$)/m.test(help)) args.push("--model", model);
+  if (resume?.id) {
+    if (cli === "opencode" && /(^|\s)--session(\s|,|$)/m.test(help)) {
+      args.push("--session", resume.id);
+      if (resume.reattach && /(^|\s)--continue(\s|,|$)/m.test(help)) args.push("--continue");
+    } else if (resume.reattach && /(^|\s)--resume(\s|,|$)/m.test(help)) {
+      args.push("--resume", resume.id);
+    } else if (/(^|\s)--session-id(\s|,|$)/m.test(help)) {
+      args.push("--session-id", resume.id);
+    }
+  }
   return { bin, args };
 }
 

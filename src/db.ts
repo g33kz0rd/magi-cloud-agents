@@ -94,4 +94,10 @@ function migrate(database: Database.Database): void {
       last_used_at TEXT
     );
   `);
+  const columns = database.prepare("PRAGMA table_info(agent_sessions)").all() as Array<{ name: string }>;
+  const names = new Set(columns.map((column) => column.name));
+  if (!names.has("title")) database.exec("ALTER TABLE agent_sessions ADD COLUMN title TEXT NOT NULL DEFAULT ''");
+  if (!names.has("agent_session_id")) {
+    database.exec("ALTER TABLE agent_sessions ADD COLUMN agent_session_id TEXT NOT NULL DEFAULT ''");
+  }
 }

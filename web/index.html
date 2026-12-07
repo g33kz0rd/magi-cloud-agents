@@ -230,6 +230,17 @@
       if (!res.ok) throw new Error(data.error || res.statusText);
       return data;
     }
+    function sessionName(session) {
+      const title = String(session.title || "").trim();
+      return title || session.branch || "New session";
+    }
+    async function selectSession(id) {
+      state.activeId = id;
+      localStorage.setItem("ca-session", id);
+      connectedId = "";
+      if (ws) { ws.close(); ws = null; }
+      await refresh();
+    }
     function sessions() {
       return state.repos.flatMap((repo) => repo.sessions.map((session) => ({ ...session, repo })));
     }
@@ -259,10 +270,10 @@
       root.innerHTML = state.repos.map((repo) => {
         const sessionsHtml = repo.sessions.map((session) => {
           const selected = session.session_id === state.activeId;
-          const color = session.state === "working" ? "bg-emerald-400" : session.state === "error" ? "bg-red-400" : session.state === "finished" ? "bg-sky-400" : "bg-zinc-600";
+          const color = session.state === "working" ? "bg-emerald-400" : session.state === "waiting" ? "bg-amber-400" : session.state === "error" ? "bg-red-400" : session.state === "finished" ? "bg-sky-400" : "bg-zinc-600";
           return `<div class="flex items-start gap-1 ${selected ? "bg-surface-800 text-white border border-surface-700" : "text-zinc-400"} rounded-lg px-1.5 py-1">
             <button data-session="${esc(session.session_id)}" class="flex-1 min-w-0 text-left px-1 py-1 text-xs">
-              <div class="flex items-center gap-2"><span class="w-2 h-2 rounded-full ${color}"></span><span class="font-mono truncate">${esc(session.branch)}</span></div>
+              <div class="flex items-center gap-2"><span class="w-2 h-2 rounded-full ${color}"></span><span class="truncate">${esc(sessionName(session))}</span></div>
               <div class="pl-4 mt-1 text-[10px] font-mono text-zinc-500">${esc(session.agent_cli)} · ${esc(session.state)}</div>
             </button>
             <button data-archive="${esc(session.session_id)}" title="Archive" class="mt-1 p-1 rounded text-zinc-500 hover:text-zinc-200 hover:bg-surface-700">${icon('<path d="M3 7h18M5 7v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V7M9 11h6"/>')}</button>
@@ -296,7 +307,7 @@
         dot.className = "w-2.5 h-2.5 rounded-full bg-zinc-600 shrink-0";
         return;
       }
-      document.getElementById("session-title").textContent = current.branch;
+      document.getElementById("session-title").textContent = sessionName(current);
       const repoBadge = document.getElementById("repo-badge");
       repoBadge.textContent = current.repo.slug;
       repoBadge.classList.remove("hidden");
@@ -305,9 +316,9 @@
       cli.className = current.agent_cli === "cursor-cli"
         ? "text-[11px] font-mono px-2 py-0.5 rounded border bg-sky-500/10 text-sky-300 border-sky-500/30"
         : "text-[11px] font-mono px-2 py-0.5 rounded border bg-emerald-500/10 text-emerald-300 border-emerald-500/30";
-      const colors = { working: "bg-emerald-400", suspended: "bg-zinc-500", finished: "bg-sky-400", error: "bg-red-400" };
+      const colors = { working: "bg-emerald-400", waiting: "bg-amber-400", suspended: "bg-zinc-500", finished: "bg-sky-400", error: "bg-red-400" };
       dot.className = `w-2.5 h-2.5 rounded-full shrink-0 ${colors[current.state] || "bg-zinc-500"}`;
-      document.getElementById("pause-btn").textContent = current.state === "working" ? "Suspend" : "Resume";
+      document.getElementById("pause-btn").textContent = current.state === "suspended" ? "Resume" : "Suspend";
       document.getElementById("archive-btn").classList.remove("hidden");
       document.getElementById("cwd-label").textContent = `${current.repo.local_path} (${current.branch})`;
       document.getElementById("tmux-label").textContent = current.session_id;
@@ -363,7 +374,14 @@
       renderSidebar();
       renderHeader();
       renderHost();
-      if (state.activeId && state.activeId !== connectedId) connectPty(state.activeId);
+      if (!state.activeId || state.activeId === connectedId) return;
+      const id = state.activeId;
+      try {
+        await api(`/api/sessions/${encodeURIComponent(id)}/attach`, { method: "POST", body: {} });
+      } catch (err) {
+        toast(err.message, { sticky: true });
+      }
+      if (state.activeId === id) connectPty(id);
     }
     const APP_VERSION = "1.3.0";
     function paintVersion(version) {
@@ -444,11 +462,7 @@
       if (archives) { openArchiveModal(archives.dataset.archives); return; }
       const button = event.target.closest("[data-session]");
       if (!button) return;
-      state.activeId = button.dataset.session;
-      localStorage.setItem("ca-session", state.activeId);
-      renderSidebar();
-      renderHeader();
-      connectPty(state.activeId);
+      await selectSession(button.dataset.session);
     });
     document.getElementById("archive-btn").addEventListener("click", async () => {
       const current = active();
@@ -466,9 +480,10 @@
       const current = active();
       if (!current) return;
       try {
-        const path = current.state === "working" ? "suspend" : "resume";
+        const path = current.state === "suspended" ? "resume" : "suspend";
         const result = await api(`/api/sessions/${encodeURIComponent(current.session_id)}/${path}`, { method: "POST", body: {} });
         if (result.suspended?.length) toast(`Suspended ${result.suspended.join(", ")} so this session could resume.`);
+        if (path === "resume") connectedId = "";
         await refresh();
       } catch (err) { toast(err.message, { sticky: true }); }
     });
@@ -576,7 +591,7 @@
       const rows = repo?.archived_sessions || [];
       list.innerHTML = rows.length ? rows.map((session) => `<div class="flex items-center gap-2 rounded-lg border border-surface-800 px-3 py-2">
         <div class="min-w-0 flex-1">
-          <div class="font-mono text-zinc-200 truncate">${esc(session.branch)}</div>
+          <div class="text-zinc-200 truncate">${esc(sessionName(session))}</div>
           <div class="text-[10px] font-mono text-zinc-500">${esc(session.agent_cli)} · ${esc(session.updated_at || "")}</div>
         </div>
         <button data-reopen="${esc(session.session_id)}" class="px-2 py-1 rounded bg-emerald-600 text-white" type="button">Reopen</button>
@@ -592,8 +607,7 @@
         localStorage.setItem("ca-session", state.activeId);
         document.getElementById("archive-modal").classList.add("hidden");
         if (result.suspended?.length) toast(`Suspended ${result.suspended.join(", ")} so this session could reopen.`);
-        await refresh();
-        connectPty(state.activeId);
+        await selectSession(state.activeId);
       } catch (err) { toast(err.message, { sticky: true }); }
     });
     document.getElementById("new-session-btn").addEventListener("click", () => openSessionModal());
@@ -602,7 +616,7 @@
       const warning = document.getElementById("lock-warning");
       const launch = document.getElementById("launch-btn");
       if (selected?.locked) {
-        warning.textContent = `A session is already running on ${selected.slug}. Suspend it before opening another.`;
+        warning.textContent = `An agent is still working on ${selected.slug}. Wait until it is idle.`;
         warning.classList.remove("hidden");
         launch.disabled = true;
       } else {
@@ -625,8 +639,7 @@
         localStorage.setItem("ca-session", state.activeId);
         if (created.suspended?.length) toast(`Suspended ${created.suspended.join(", ")}.`);
         document.getElementById("session-modal").classList.add("hidden");
-        await refresh();
-        connectPty(state.activeId);
+        await selectSession(state.activeId);
       } catch (err) { toast(err.message, { sticky: true }); }
     });
     boot();

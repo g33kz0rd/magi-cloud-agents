@@ -24,7 +24,7 @@ import { handleMcp } from "./mcp.js";
 import { modelsPublic, providerPublic, saveProviders } from "./providers.js";
 import { attachPty } from "./pty.js";
 import { githubRepos, listRepos, queueClone, repoInfo, repoStatus, updateRepoTargets } from "./repos.js";
-import { archiveSession, changeModel, createSession, executePlan, resumeSession, sessionInfo, suspendSession } from "./sessions.js";
+import { archiveSession, attachSession, changeModel, createSession, executePlan, resumeSession, sessionInfo, suspendSession } from "./sessions.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const indexHtml = path.join(root, "public", "index.html");
@@ -262,6 +262,14 @@ export async function buildApp() {
   app.post("/api/sessions/:id/suspend", async (request, reply) => {
     try {
       return await suspendSession((request.params as { id: string }).id);
+    } catch (err) {
+      sendError(reply, err, request.log);
+    }
+  });
+
+  app.post("/api/sessions/:id/attach", async (request, reply) => {
+    try {
+      return await attachSession((request.params as { id: string }).id);
     } catch (err) {
       sendError(reply, err, request.log);
     }

@@ -56,7 +56,7 @@ export function attachPty(socket: WebSocket, request: FastifyRequest): void {
     if (message.type !== "input" || typeof message.data !== "string") return;
     try {
       const current = requireSession(id);
-      if (current.state !== "working") return;
+      if (current.state === "archived") return;
     } catch {
       return;
     }
