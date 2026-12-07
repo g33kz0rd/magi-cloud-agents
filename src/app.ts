@@ -15,7 +15,6 @@ import {
   lanLoginAllowed,
   listMcpKeys,
   loginWithPassword,
-  loginWithSetupToken,
   revokeMcpKey,
   setSessionCookie,
 } from "./auth.js";
@@ -104,6 +103,7 @@ export async function buildApp() {
   app.get("/api/auth/config", async (request) => ({
     google: googleEnabled(),
     lan_login: lanLoginAllowed(request),
+    password_login: Boolean(config().lanPassword),
     allowed_email: config().allowedEmail,
     public_url: config().publicUrl,
     mcp_url: `${config().publicUrl}/mcp`,
@@ -134,22 +134,9 @@ export async function buildApp() {
 
   app.post("/auth/login", async (request, reply) => {
     try {
-      if (!lanLoginAllowed(request)) {
-        throw new HttpError(403, "Password login is only available on the local network");
-      }
+      if (!config().lanPassword) throw new HttpError(503, "Password login is not configured");
       const body = request.body as { email?: string; password?: string };
       const sessionId = loginWithPassword(body.email || "", body.password || "");
-      setSessionCookie(reply, sessionId, request.protocol === "https");
-      return { ok: true, email: config().allowedEmail };
-    } catch (err) {
-      sendError(reply, err, request.log);
-    }
-  });
-
-  app.post("/auth/setup", async (request, reply) => {
-    try {
-      const body = request.body as { token?: string };
-      const sessionId = loginWithSetupToken(body.token || "");
       setSessionCookie(reply, sessionId, request.protocol === "https");
       return { ok: true, email: config().allowedEmail };
     } catch (err) {

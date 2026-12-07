@@ -1,6 +1,4 @@
 import { randomBytes } from "node:crypto";
-import fs from "node:fs";
-import path from "node:path";
 import { OAuth2Client } from "google-auth-library";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { config } from "./context.js";
@@ -21,8 +19,6 @@ interface WebSessionRow {
   expires_at: number;
 }
 
-let setupFails = 0;
-let setupLockedUntil = 0;
 let lanFails = 0;
 let lanLockedUntil = 0;
 
@@ -105,45 +101,6 @@ export function loginWithPassword(email: string, password: string): string {
   return createWebSession(config().allowedEmail);
 }
 
-export function loginWithSetupToken(token: string): string {
-  const now = Date.now();
-  if (now < setupLockedUntil) throw new HttpError(429, "Too many attempts. Wait a minute and try again.");
-  const file = setupTokenPath();
-  const expected = fs.existsSync(file) ? fs.readFileSync(file, "utf8").trim() : "";
-  if (!expected || !safeEqual(token.trim(), expected)) {
-    setupFails += 1;
-    if (setupFails >= 5) {
-      setupFails = 0;
-      setupLockedUntil = now + 60_000;
-    }
-    throw new HttpError(401, "Setup token was not accepted");
-  }
-  fs.rmSync(file, { force: true });
-  setupFails = 0;
-  return createWebSession(config().allowedEmail);
-}
-
-export function ensureSetupToken(): string | null {
-  const file = setupTokenPath();
-  if (fs.existsSync(file) && fs.readFileSync(file, "utf8").trim()) return file;
-  const token = randomBytes(24).toString("hex");
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, `${token}\n`, { mode: 0o600 });
-  return file;
-}
-
-export function issueSetupToken(): string {
-  const token = randomBytes(24).toString("hex");
-  const file = setupTokenPath();
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, `${token}\n`, { mode: 0o600 });
-  return token;
-}
-
-function setupTokenPath(): string {
-  return path.join(config().dataDir, "setup-token");
-}
-
 function createWebSession(email: string): string {
   const id = randomBytes(32).toString("hex");
   const cfg = config();
@@ -173,8 +130,8 @@ export function destroyRequestSession(request: FastifyRequest): void {
   if (id) db().prepare("DELETE FROM web_sessions WHERE id = ?").run(id);
 }
 
-function identifyBasic(request: FastifyRequest, token: string): Identity | null {
-  if (!lanLoginAllowed(request)) return null;
+function identifyBasic(_request: FastifyRequest, token: string): Identity | null {
+  if (!config().lanPassword) return null;
   const decoded = Buffer.from(token, "base64").toString("utf8");
   const sep = decoded.indexOf(":");
   if (sep < 1) return null;

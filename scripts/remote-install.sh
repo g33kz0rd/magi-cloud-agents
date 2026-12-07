@@ -141,8 +141,5 @@ node -v
 echo "---- auth follow-up ----"
 echo "If grok is not signed in: grok login --device-auth"
 echo "If cursor-agent is not signed in: NO_OPEN_BROWSER=1 cursor-agent login"
-if [[ -f /var/lib/cloud-agent/setup-token ]]; then
-  echo "SETUP_TOKEN=$(tr -d '\n' < /var/lib/cloud-agent/setup-token)"
-fi
 sudo awk -F= '/^CLOUD_AGENT_API_TOKEN=/{print "API_TOKEN="$2}' /etc/cloud-agent.env
 echo "URL=http://${DEPLOY_HOST}:4000"
