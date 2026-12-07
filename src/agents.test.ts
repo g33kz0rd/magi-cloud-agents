@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import test from "node:test";
-import { commandModel, newAgentSessionId, OPENCODE_SESSION_ID, openCodeModel } from "./agents.js";
+import { commandModel, cursorLocalEnv, newAgentSessionId, OPENCODE_SESSION_ID, openCodeModel, resolvedCommand } from "./agents.js";
 import { resolveCatalogModel } from "./providers.js";
 
 test("opencode session ids start with ses_ and are 64 hex characters", () => {
@@ -19,6 +20,22 @@ test("mantle catalog ids are the OpenCode provider ids", () => {
   assert.equal(commandModel("cursor-cli", "bedrock-mantle-oss/moonshot.kimi-k3"), "");
   assert.equal(commandModel("cursor-cli", "grok-4.7"), "grok-4.7");
   assert.equal(commandModel("cursor-cli", "composer-2.5"), "composer-2.5");
+});
+
+test("cursor cli stays a local agent", () => {
+  assert.equal(cursorLocalEnv().GROK_CLOUD_AGENTS, "0");
+  assert.equal(cursorLocalEnv().GROK_CLOUD_AGENT_SESSIONS, "0");
+  assert.equal(cursorLocalEnv().CURSOR_AGENT_CLI_LOCAL_MODE, "1");
+});
+
+test("cursor cli command starts on this computer when grok is installed", async () => {
+  const bin = `${process.env.HOME || ""}/.local/bin/grok`;
+  if (!fs.existsSync(bin)) return;
+  const command = await resolvedCommand("cursor-cli", "grok-4.7", undefined, "hello");
+  assert.equal(command.args.includes("--no-leader"), true);
+  assert.equal(command.args.includes("--trust"), true);
+  assert.equal(command.args.at(-1), "hello");
+  assert.equal(command.promptInArgs, true);
 });
 
 test("cursor cli starts on a grok or composer model", () => {

@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { configureOpenCode, ensureAgentConfigs } from "./agent-config.js";
 import type { AgentCli } from "./agents.js";
-import { newAgentSessionId, openCodeModel, resolvedCommand } from "./agents.js";
+import { cursorLocalEnv, newAgentSessionId, openCodeModel, resolvedCommand } from "./agents.js";
 import { validBranch } from "./classify.js";
 import { config } from "./context.js";
 import { db } from "./db.js";
@@ -259,6 +259,7 @@ async function launch(
   const injected = providerEnv();
   const env = {
     ...injected,
+    ...(cli === "cursor-cli" ? cursorLocalEnv() : {}),
     PROD_SERVER_URL: repo.prod_url,
     ...(repo.dev_url ? { DEV_SERVER_URL: repo.dev_url } : {}),
     CLOUD_AGENT_MODEL: model,

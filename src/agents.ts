@@ -28,6 +28,15 @@ export function commandModel(cli: AgentCli, model: string): string {
   return model;
 }
 
+/** Keep a cursor-cli session on this computer. A Grok cloud agent cannot reach the deploy host. */
+export function cursorLocalEnv(): Record<string, string> {
+  return {
+    GROK_CLOUD_AGENTS: "0",
+    GROK_CLOUD_AGENT_SESSIONS: "0",
+    CURSOR_AGENT_CLI_LOCAL_MODE: "1",
+  };
+}
+
 const helpCache = new Map<string, string>();
 
 export function resolveBinary(cli: AgentCli): string {
@@ -81,7 +90,10 @@ export async function resolvedCommand(
     return { bin, args, promptInArgs: true };
   }
   if (cli === "opencode" && hasFlag(help, "--standalone")) args.push("--standalone");
-  if (cli === "cursor-cli") args.push("--trust");
+  if (cli === "cursor-cli") {
+    args.push("--trust");
+    if (hasFlag(help, "--no-leader") || (await acceptsSwitch(bin, "--no-leader"))) args.push("--no-leader");
+  }
   if (hasFlag(help, "--always-approve")) args.push("--always-approve");
   else if (hasFlag(help, "--auto")) args.push("--auto");
   else {
@@ -131,6 +143,18 @@ async function existingBinary(cli: AgentCli): Promise<string> {
     if (found.code === 0 && line) return line;
   }
   throw new Error(cli === "opencode" ? "opencode is not installed" : "cursor/grok CLI is not installed");
+}
+
+const switchCache = new Map<string, boolean>();
+
+async function acceptsSwitch(bin: string, flag: string): Promise<boolean> {
+  const key = `${bin}\n${flag}`;
+  const cached = switchCache.get(key);
+  if (cached !== undefined) return cached;
+  const result = await run(bin, [flag, "--version"], { timeoutMs: 8_000 });
+  const ok = result.code === 0;
+  switchCache.set(key, ok);
+  return ok;
 }
 
 async function helpFor(bin: string, args: string[]): Promise<string> {
