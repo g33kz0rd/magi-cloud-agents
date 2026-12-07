@@ -98,7 +98,10 @@
       <div class="px-5 py-2 border-b border-surface-800 flex items-center justify-end text-xs">
         <span id="tmux-label" class="font-mono text-zinc-500"></span>
       </div>
-      <div id="toast" class="hidden mx-4 mt-3 px-4 py-2 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs"></div>
+      <div id="toast" class="hidden mx-4 mt-3 px-4 py-2 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs flex items-start gap-3">
+        <p id="toast-text" class="flex-1"></p>
+        <button id="toast-close" type="button" title="Dismiss" class="hidden shrink-0 text-amber-200 hover:text-white">✕</button>
+      </div>
       <div class="flex-1 p-4 min-h-0">
         <div class="h-full bg-[#0c0c0e] border border-surface-800 rounded-xl overflow-hidden flex flex-col">
           <div class="h-8 px-4 border-b border-surface-800 flex items-center justify-between text-[11px] font-mono text-zinc-500">
@@ -199,11 +202,21 @@
     function esc(value) {
       return String(value ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
     }
-    function toast(message) {
-      const el = document.getElementById("toast");
-      el.textContent = message;
-      el.classList.remove("hidden");
+    let toastTimer = null;
+    function hideToast() {
+      document.getElementById("toast").classList.add("hidden");
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = null;
     }
+    function toast(message, options = {}) {
+      const el = document.getElementById("toast");
+      document.getElementById("toast-text").textContent = message;
+      document.getElementById("toast-close").classList.toggle("hidden", options.sticky !== true);
+      el.classList.remove("hidden");
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = options.sticky === true ? null : setTimeout(hideToast, 4000);
+    }
+    document.getElementById("toast-close").addEventListener("click", hideToast);
     async function api(path, options = {}) {
       const headers = { ...(options.headers || {}) };
       if (options.body !== undefined) headers["content-type"] = "application/json";
@@ -393,7 +406,7 @@
         const configured = ["ergo", "claude", "grok"].filter((key) => state.providers[key].configured).length;
         document.getElementById("provider-badge").textContent = `${configured}/3`;
         await refresh();
-        setInterval(() => { refresh().catch((err) => toast(err.message)); }, 4000);
+        setInterval(() => { refresh().catch((err) => toast(err.message, { sticky: true })); }, 4000);
       } catch {
         showApp(false);
       }
@@ -422,7 +435,7 @@
           }
           toast("Session archived.");
           await refresh();
-        } catch (err) { toast(err.message); }
+        } catch (err) { toast(err.message, { sticky: true }); }
         return;
       }
       const start = event.target.closest("[data-start-repo]");
@@ -447,7 +460,7 @@
         if (ws) ws.close();
         toast("Session archived.");
         await refresh();
-      } catch (err) { toast(err.message); }
+      } catch (err) { toast(err.message, { sticky: true }); }
     });
     document.getElementById("pause-btn").addEventListener("click", async () => {
       const current = active();
@@ -457,7 +470,7 @@
         const result = await api(`/api/sessions/${encodeURIComponent(current.session_id)}/${path}`, { method: "POST", body: {} });
         if (result.suspended?.length) toast(`Suspended ${result.suspended.join(", ")} so this session could resume.`);
         await refresh();
-      } catch (err) { toast(err.message); }
+      } catch (err) { toast(err.message, { sticky: true }); }
     });
     document.getElementById("model-select").addEventListener("change", async (event) => {
       const current = active();
@@ -466,7 +479,7 @@
         await api(`/api/sessions/${encodeURIComponent(current.session_id)}/model`, { method: "POST", body: { model: event.target.value } });
         toast("Model saved for the next launch. The running CLI keeps its current model.");
         await refresh();
-      } catch (err) { toast(err.message); }
+      } catch (err) { toast(err.message, { sticky: true }); }
     });
     document.querySelectorAll("[data-close]").forEach((button) => button.addEventListener("click", () => {
       button.closest(".fixed").classList.add("hidden");
@@ -516,7 +529,7 @@
         document.getElementById("provider-badge").textContent = `${configured}/3`;
         document.getElementById("ai-modal").classList.add("hidden");
         renderHeader();
-      } catch (err) { toast(err.message); }
+      } catch (err) { toast(err.message, { sticky: true }); }
     });
     document.getElementById("add-repo-btn").addEventListener("click", async () => {
       document.getElementById("repo-modal").classList.remove("hidden");
@@ -535,7 +548,7 @@
         document.getElementById("repo-modal").classList.add("hidden");
         toast("Clone accepted.");
         await refresh();
-      } catch (err) { toast(err.message); }
+      } catch (err) { toast(err.message, { sticky: true }); }
     });
     function paintCli() {
       const open = document.getElementById("pick-opencode");
@@ -581,7 +594,7 @@
         if (result.suspended?.length) toast(`Suspended ${result.suspended.join(", ")} so this session could reopen.`);
         await refresh();
         connectPty(state.activeId);
-      } catch (err) { toast(err.message); }
+      } catch (err) { toast(err.message, { sticky: true }); }
     });
     document.getElementById("new-session-btn").addEventListener("click", () => openSessionModal());
     function paintSessionLock() {
@@ -614,7 +627,7 @@
         document.getElementById("session-modal").classList.add("hidden");
         await refresh();
         connectPty(state.activeId);
-      } catch (err) { toast(err.message); }
+      } catch (err) { toast(err.message, { sticky: true }); }
     });
     boot();
   </script>
