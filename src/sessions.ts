@@ -12,7 +12,7 @@ import { ignorePlanDir } from "./git.js";
 import { run } from "./proc.js";
 import { assertModelAllowed, defaultModel, providerEnv, resolveCatalogModel } from "./providers.js";
 import { findRepo, type RepoRow } from "./repos.js";
-import { capturePane, isPaneStopped, paneState, sendKeys, shellQuote, signalPane, tmuxHas, tmuxKill, tmuxNew } from "./tmux.js";
+import { capturePane, isPaneStopped, paneState, sendKeys, shellQuote, signalPane, tmuxHas, tmuxKill, tmuxNew, tmuxPersist } from "./tmux.js";
 
 export interface SessionRow {
   id: string;
@@ -503,6 +503,7 @@ export async function reconcileSessions(): Promise<void> {
     if (row.queued) {
       if (await tmuxHas(row.tmux_name)) {
         db().prepare("UPDATE agent_sessions SET queued = 0 WHERE id = ?").run(row.id);
+        await tmuxPersist(row.tmux_name);
       } else if (row.queued !== 1 || row.state === "working") {
         db()
           .prepare("UPDATE agent_sessions SET queued = 1, state = 'waiting', error_message = NULL, updated_at = ? WHERE id = ?")
@@ -514,6 +515,7 @@ export async function reconcileSessions(): Promise<void> {
       if (row.state === "working" || row.state === "waiting") setState(row.id, "error", "tmux session ended");
       continue;
     }
+    await tmuxPersist(row.tmux_name);
     const stopped = await isPaneStopped(row.tmux_name);
     if (stopped && (row.state === "working" || row.state === "waiting")) setState(row.id, "suspended", "");
     if (!stopped && row.state === "suspended") await signalPane(row.tmux_name, "STOP");

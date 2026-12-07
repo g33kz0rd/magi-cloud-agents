@@ -22,7 +22,48 @@ export async function tmuxNew(name: string, cwd: string, script: string): Promis
   if (result.code !== 0) {
     throw new Error(result.stderr.trim() || result.stdout.trim() || "tmux new-session failed");
   }
+  await tmuxPersist(name);
+}
+
+/** Keep the pane after the agent exits, and keep the session after the last client leaves. */
+export async function tmuxPersist(name: string): Promise<void> {
   await run("tmux", ["set-option", "-t", name, "remain-on-exit", "on"], { timeoutMs: 5_000 });
+  await run("tmux", ["set-option", "-t", name, "destroy-unattached", "off"], { timeoutMs: 5_000 });
+}
+
+export async function capturePaneAnsi(name: string): Promise<string> {
+  const result = await run("tmux", ["capture-pane", "-e", "-p", "-t", name], { timeoutMs: 5_000 });
+  if (result.code !== 0) return "";
+  return result.stdout;
+}
+
+async function clientName(session: string, pid: number): Promise<string> {
+  const listed = await run("tmux", ["list-clients", "-t", session, "-F", "#{client_pid}\t#{client_name}"], {
+    timeoutMs: 5_000,
+  });
+  if (listed.code !== 0) return "";
+  const line = listed.stdout.split("\n").find((item) => item.startsWith(`${pid}\t`));
+  return line?.split("\t")[1]?.trim() || "";
+}
+
+export async function refreshClient(session: string, pid: number): Promise<void> {
+  const name = await clientName(session, pid);
+  if (!name) return;
+  await run("tmux", ["refresh-client", "-t", name], { timeoutMs: 5_000 });
+}
+
+export async function detachClientPid(session: string, pid: number): Promise<void> {
+  const name = await clientName(session, pid);
+  if (name) {
+    const result = await run("tmux", ["detach-client", "-t", name], { timeoutMs: 5_000 });
+    if (result.code === 0) return;
+  }
+  if (pid <= 0) return;
+  try {
+    process.kill(pid, "SIGHUP");
+  } catch {
+    // The client already exited.
+  }
 }
 
 export async function sendKeys(name: string, text: string): Promise<void> {

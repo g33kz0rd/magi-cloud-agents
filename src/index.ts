@@ -6,6 +6,7 @@ import { loadConfig } from "./config.js";
 import { setConfig } from "./context.js";
 import { openDb } from "./db.js";
 import { pumpJobs } from "./repos.js";
+import { startPtySweeper } from "./pty.js";
 import { reconcileSessions, startPoller } from "./sessions.js";
 
 const cfg = loadConfig();
@@ -19,6 +20,7 @@ fs.rmSync(path.join(cfg.dataDir, "setup-token"), { force: true });
 await reconcileSessions();
 pumpJobs();
 startPoller();
+startPtySweeper();
 
 const app = await buildApp();
 await app.listen({ host: cfg.host, port: cfg.port });
