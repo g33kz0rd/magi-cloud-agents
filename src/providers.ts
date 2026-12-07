@@ -3,23 +3,42 @@ import { decryptString, encryptString } from "./crypto.js";
 import { db } from "./db.js";
 import { HttpError } from "./errors.js";
 
-export type ProviderId = "ergo" | "claude" | "grok";
+export type ProviderId = "mantle" | "claude" | "grok";
+export type ModelCli = "opencode" | "cursor-cli";
 
 export interface CatalogModel {
   id: string;
   label: string;
   provider: ProviderId;
   provider_name: string;
+  clis: ModelCli[];
 }
 
+/** Mantle ids match the local OpenCode provider. Anthropic ids are the existing catalog. */
 export const MODEL_CATALOG: CatalogModel[] = [
-  { id: "amazon-ergo/ergo-pro", label: "Amazon Ergo Pro", provider: "ergo", provider_name: "Amazon Ergo" },
-  { id: "amazon-ergo/ergo-lite", label: "Amazon Ergo Lite", provider: "ergo", provider_name: "Amazon Ergo" },
-  { id: "anthropic/claude-sonnet-4-6", label: "Claude Sonnet 4.6", provider: "claude", provider_name: "Anthropic" },
-  { id: "anthropic/claude-opus-4-6", label: "Claude Opus 4.6", provider: "claude", provider_name: "Anthropic" },
-  { id: "xai/grok-3", label: "Grok 3", provider: "grok", provider_name: "Grok / Composer" },
-  { id: "composer/composer-1", label: "Composer 1", provider: "grok", provider_name: "Grok / Composer" },
+  { id: "bedrock-mantle-oss/moonshot.kimi-k3", label: "Kimi K3 - 1M Context (Mantle)", provider: "mantle", provider_name: "Bedrock Mantle", clis: ["opencode"] },
+  { id: "bedrock-mantle-oss/qwen.qwen3-coder-480b-a35b-instruct", label: "Qwen3 Coder 480B (Mantle)", provider: "mantle", provider_name: "Bedrock Mantle", clis: ["opencode"] },
+  { id: "bedrock-mantle-oss/deepseek.v3.2", label: "DeepSeek V3.2 (Mantle)", provider: "mantle", provider_name: "Bedrock Mantle", clis: ["opencode"] },
+  { id: "anthropic/claude-sonnet-4-6", label: "Claude Sonnet 4.6", provider: "claude", provider_name: "Anthropic", clis: ["opencode"] },
+  { id: "anthropic/claude-opus-4-6", label: "Claude Opus 4.6", provider: "claude", provider_name: "Anthropic", clis: ["opencode"] },
+  { id: "grok-4.7", label: "Grok 4.7", provider: "grok", provider_name: "Grok / Composer", clis: ["cursor-cli"] },
+  { id: "grok-4.6", label: "Grok 4.6", provider: "grok", provider_name: "Grok / Composer", clis: ["cursor-cli"] },
+  { id: "composer-2.5", label: "Composer 2.5", provider: "grok", provider_name: "Grok / Composer", clis: ["cursor-cli"] },
 ];
+
+export function modelsForCli(cli: ModelCli): CatalogModel[] {
+  return MODEL_CATALOG.filter((model) => model.clis.includes(cli));
+}
+
+/** Keep a model the CLI can run. Otherwise use the saved default, then the first model for that CLI. */
+export function resolveCatalogModel(model: string | null | undefined, cli: ModelCli, fallbackDefault = ""): string {
+  const available = modelsForCli(cli);
+  const chosen = (model || "").trim();
+  if (available.some((item) => item.id === chosen)) return chosen;
+  const preferred = fallbackDefault.trim();
+  if (available.some((item) => item.id === preferred)) return preferred;
+  return available[0]?.id || "";
+}
 
 interface ProviderRow {
   id: string;
@@ -42,7 +61,7 @@ function readRow(id: ProviderId): ProviderRow | undefined {
 
 function metaOf(row: ProviderRow | undefined, id: ProviderId): ProviderMeta {
   const parsed = row ? (JSON.parse(row.meta || "{}") as ProviderMeta) : {};
-  if (id === "ergo" && !parsed.region) parsed.region = "us-east-1";
+  if (id === "mantle" && !parsed.region) parsed.region = "us-east-2";
   if (id === "grok" && !parsed.endpoint) parsed.endpoint = "https://api.x.ai/v1";
   return parsed;
 }
@@ -58,23 +77,28 @@ export function providerConfigured(id: ProviderId): boolean {
 }
 
 export function providerPublic(): {
-  ergo: { configured: boolean; region: string };
+  mantle: { configured: boolean; region: string };
   claude: { configured: boolean };
   grok: { configured: boolean; endpoint: string };
   default_model: string;
 } {
-  const ergo = metaOf(readRow("ergo"), "ergo");
+  const mantle = metaOf(readRow("mantle"), "mantle");
   const grok = metaOf(readRow("grok"), "grok");
   return {
-    ergo: { configured: providerConfigured("ergo"), region: ergo.region || "us-east-1" },
+    mantle: { configured: providerConfigured("mantle"), region: mantle.region || "us-east-2" },
     claude: { configured: providerConfigured("claude") },
     grok: { configured: providerConfigured("grok"), endpoint: grok.endpoint || "https://api.x.ai/v1" },
     default_model: defaultModel(),
   };
 }
 
+function modelEnabled(model: CatalogModel): boolean {
+  if (model.clis.length === 1 && model.clis[0] === "cursor-cli") return true;
+  return providerConfigured(model.provider);
+}
+
 export function modelsPublic(): Array<CatalogModel & { enabled: boolean }> {
-  return MODEL_CATALOG.map((model) => ({ ...model, enabled: providerConfigured(model.provider) }));
+  return MODEL_CATALOG.map((model) => ({ ...model, enabled: modelEnabled(model) }));
 }
 
 export function defaultModel(): string {
@@ -88,7 +112,7 @@ export function assertModelAllowed(model: string | null | undefined): string {
   const chosen = (model || defaultModel() || "").trim();
   if (!chosen) return "";
   const known = MODEL_CATALOG.find((item) => item.id === chosen);
-  if (known && !providerConfigured(known.provider)) {
+  if (known && !modelEnabled(known)) {
     throw new HttpError(400, `${known.label} needs a ${known.provider_name} API key`);
   }
   if (chosen.length > 160 || /[\r\n\0]/.test(chosen)) throw new HttpError(400, "Invalid model id");
@@ -96,13 +120,13 @@ export function assertModelAllowed(model: string | null | undefined): string {
 }
 
 export function saveProviders(input: {
-  ergo?: { api_key?: string; region?: string; clear?: boolean };
+  mantle?: { api_key?: string; region?: string; clear?: boolean };
   claude?: { api_key?: string; clear?: boolean };
   grok?: { api_key?: string; endpoint?: string; clear?: boolean };
   default_model?: string;
 }): void {
-  saveOne("ergo", input.ergo?.api_key, input.ergo?.clear === true, {
-    region: input.ergo?.region?.trim() || undefined,
+  saveOne("mantle", input.mantle?.api_key, input.mantle?.clear === true, {
+    region: input.mantle?.region?.trim() || undefined,
   });
   saveOne("claude", input.claude?.api_key, input.claude?.clear === true, {});
   saveOne("grok", input.grok?.api_key, input.grok?.clear === true, {
@@ -159,14 +183,12 @@ function stripEmpty(meta: ProviderMeta): ProviderMeta {
 
 export function providerEnv(): Record<string, string> {
   const env: Record<string, string> = {};
-  const ergo = readRow("ergo");
-  const ergoKey = secretOf(ergo);
-  if (ergoKey) {
-    const region = metaOf(ergo, "ergo").region || "us-east-1";
-    env.ERGO_API_KEY = ergoKey;
-    env.ERGO_REGION = region;
+  const mantle = readRow("mantle");
+  const mantleKey = secretOf(mantle);
+  if (mantleKey) {
+    const region = metaOf(mantle, "mantle").region || "us-east-2";
     env.AWS_REGION = region;
-    env.AWS_BEARER_TOKEN_BEDROCK = ergoKey;
+    env.AWS_BEARER_TOKEN_BEDROCK = mantleKey;
   }
   const claudeKey = secretOf(readRow("claude"));
   if (claudeKey) env.ANTHROPIC_API_KEY = claudeKey;

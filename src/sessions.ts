@@ -10,7 +10,7 @@ import { db } from "./db.js";
 import { HttpError } from "./errors.js";
 import { ignorePlanDir } from "./git.js";
 import { run } from "./proc.js";
-import { assertModelAllowed, providerEnv } from "./providers.js";
+import { assertModelAllowed, defaultModel, providerEnv, resolveCatalogModel } from "./providers.js";
 import { findRepo, type RepoRow } from "./repos.js";
 import { capturePane, isPaneStopped, paneState, sendKeys, shellQuote, signalPane, tmuxHas, tmuxKill, tmuxNew } from "./tmux.js";
 
@@ -77,7 +77,8 @@ async function startSession(
     throw new HttpError(409, `Repository is not ready (${repo.clone_status})`);
   }
   const cli: AgentCli = input.agent_cli === "cursor-cli" ? "cursor-cli" : "opencode";
-  const model = assertModelAllowed(input.model);
+  const model = assertModelAllowed(resolveCatalogModel(input.model, cli, defaultModel()));
+  if (!model) throw new HttpError(400, "Pick a model for this CLI");
   const id = `sess_${randomBytes(4).toString("hex")}`;
   const agentSessionId = newAgentSessionId(cli);
   const title = sessionTitle(kind.mode === "prompt" ? kind.prompt : input.plan_md || "");
@@ -162,7 +163,7 @@ async function launch(
   fs.writeFileSync(envFile, `${envBody}\n`, { mode: 0o600 });
   const mapped = cli === "opencode" ? openCodeModel(model) : null;
   if (mapped) {
-    configureOpenCode({ region: injected.AWS_REGION || injected.ERGO_REGION || "us-east-1", effort: mapped.effort });
+    configureOpenCode({ region: injected.AWS_REGION || "us-east-2", model: mapped.id });
   }
   ensureAgentConfigs();
   const command = await resolvedCommand(cli, model, resume, resume?.reattach ? "" : prompt);
@@ -314,7 +315,10 @@ export async function resumeSession(id: string): Promise<ReturnType<typeof publi
 
 export async function changeModel(id: string, model: string): Promise<ReturnType<typeof publicSession>> {
   const row = requireSession(id);
-  const next = assertModelAllowed(model);
+  const requested = model.trim();
+  const resolved = resolveCatalogModel(requested, row.agent_cli, "");
+  if (!requested || resolved !== requested) throw new HttpError(400, "That model is not available for this CLI");
+  const next = assertModelAllowed(resolved);
   db().prepare("UPDATE agent_sessions SET model = ?, updated_at = ? WHERE id = ?").run(
     next,
     new Date().toISOString(),

@@ -119,30 +119,33 @@
   <div id="ai-modal" class="hidden fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
     <form id="ai-form" class="bg-surface-900 border border-surface-700 rounded-xl max-w-2xl w-full p-6 max-h-[90vh] overflow-y-auto space-y-4">
       <div class="flex justify-between items-center"><h3 class="text-white font-semibold">AI providers</h3><button type="button" data-close class="text-zinc-400">✕</button></div>
-      <p class="text-xs text-zinc-400">Keys are encrypted in SQLite and injected into the next session. Leave a key blank to keep the saved one.</p>
+      <p class="text-xs text-zinc-400">Keys are encrypted in SQLite and injected into the next session. A saved key stays hidden until you replace it.</p>
       <details class="text-xs text-zinc-400 rounded-lg border border-surface-800 bg-surface-950 p-3">
         <summary class="cursor-pointer text-zinc-200">How to get these keys</summary>
         <ol class="mt-3 space-y-3 list-decimal pl-4">
           <li><span class="text-zinc-200">Grok.</span> On Artaban the <span class="font-mono">grok</span> CLI signs in with <span class="font-mono">grok login</span> as <span class="font-mono">gik</span>. The key in this form is the xAI API key from <a class="text-emerald-400 hover:underline" href="https://console.x.ai/" target="_blank" rel="noreferrer">console.x.ai</a> → API Keys. Paste it under Grok / Composer and leave the endpoint as <span class="font-mono">https://api.x.ai/v1</span>.</li>
           <li><span class="text-zinc-200">Claude, for OpenCode.</span> Create a key at <a class="text-emerald-400 hover:underline" href="https://console.anthropic.com/settings/keys" target="_blank" rel="noreferrer">console.anthropic.com/settings/keys</a> and paste it under Anthropic Claude. The session receives it as <span class="font-mono">ANTHROPIC_API_KEY</span>.</li>
-          <li><span class="text-zinc-200">Amazon Ergo.</span> Paste the Ergo API key and the AWS region, for example <span class="font-mono">us-east-1</span>. The session receives <span class="font-mono">ERGO_API_KEY</span> and <span class="font-mono">AWS_REGION</span>. Only needed when the model is Ergo.</li>
+          <li><span class="text-zinc-200">Bedrock Mantle.</span> Paste the Bedrock API key and the region, for example <span class="font-mono">us-east-2</span>. The session receives <span class="font-mono">AWS_BEARER_TOKEN_BEDROCK</span> and <span class="font-mono">AWS_REGION</span>. OpenCode uses it for Kimi K3, Qwen3 Coder, and DeepSeek V3.2.</li>
         </ol>
         <p class="mt-3">Save, then start a session. A saved key is not shown again.</p>
       </details>
       <fieldset class="p-4 rounded-xl bg-surface-950 border border-surface-800 space-y-2">
-        <legend class="text-sm text-white px-1">Amazon Ergo</legend>
-        <input id="key-ergo" type="password" placeholder="API key" class="w-full bg-surface-900 border border-surface-700 rounded-lg px-3 py-1.5 text-xs font-mono" />
-        <input id="region-ergo" placeholder="us-east-1" class="w-full bg-surface-900 border border-surface-700 rounded-lg px-3 py-1.5 text-xs font-mono" />
-        <label class="text-xs text-zinc-400"><input id="clear-ergo" type="checkbox" /> Clear saved key</label>
+        <legend class="text-sm text-white px-1">Bedrock Mantle</legend>
+        <input id="key-mantle" type="password" autocomplete="off" placeholder="Bedrock API key" class="w-full bg-surface-900 border border-surface-700 rounded-lg px-3 py-1.5 text-xs font-mono" />
+        <button id="replace-mantle" type="button" class="hidden px-3 py-1.5 text-xs rounded-lg bg-surface-800 border border-surface-700 text-zinc-200">Replace</button>
+        <input id="region-mantle" placeholder="us-east-2" class="w-full bg-surface-900 border border-surface-700 rounded-lg px-3 py-1.5 text-xs font-mono" />
+        <label class="text-xs text-zinc-400"><input id="clear-mantle" type="checkbox" /> Clear saved key</label>
       </fieldset>
       <fieldset class="p-4 rounded-xl bg-surface-950 border border-surface-800 space-y-2">
         <legend class="text-sm text-white px-1">Anthropic Claude</legend>
-        <input id="key-claude" type="password" placeholder="ANTHROPIC_API_KEY" class="w-full bg-surface-900 border border-surface-700 rounded-lg px-3 py-1.5 text-xs font-mono" />
+        <input id="key-claude" type="password" autocomplete="off" placeholder="ANTHROPIC_API_KEY" class="w-full bg-surface-900 border border-surface-700 rounded-lg px-3 py-1.5 text-xs font-mono" />
+        <button id="replace-claude" type="button" class="hidden px-3 py-1.5 text-xs rounded-lg bg-surface-800 border border-surface-700 text-zinc-200">Replace</button>
         <label class="text-xs text-zinc-400"><input id="clear-claude" type="checkbox" /> Clear saved key</label>
       </fieldset>
       <fieldset class="p-4 rounded-xl bg-surface-950 border border-surface-800 space-y-2">
         <legend class="text-sm text-white px-1">Grok / Composer</legend>
-        <input id="key-grok" type="password" placeholder="XAI API key" class="w-full bg-surface-900 border border-surface-700 rounded-lg px-3 py-1.5 text-xs font-mono" />
+        <input id="key-grok" type="password" autocomplete="off" placeholder="XAI API key" class="w-full bg-surface-900 border border-surface-700 rounded-lg px-3 py-1.5 text-xs font-mono" />
+        <button id="replace-grok" type="button" class="hidden px-3 py-1.5 text-xs rounded-lg bg-surface-800 border border-surface-700 text-zinc-200">Replace</button>
         <input id="endpoint-grok" placeholder="https://api.x.ai/v1" class="w-full bg-surface-900 border border-surface-700 rounded-lg px-3 py-1.5 text-xs font-mono" />
         <label class="text-xs text-zinc-400"><input id="clear-grok" type="checkbox" /> Clear saved key</label>
       </fieldset>
@@ -191,13 +194,14 @@
       <p class="text-[11px] text-zinc-500">One session runs per repo. The prompt is sent to the agent on the default branch. It commits there and pushes. No pull requests.</p>
       <textarea id="session-prompt" required rows="6" placeholder="What should the agent do?" class="w-full bg-surface-950 border border-surface-700 rounded-lg px-3 py-2 text-sm"></textarea>
       <select id="session-model" class="w-full bg-surface-950 border border-surface-700 rounded-lg px-3 py-2 text-xs font-mono text-emerald-400"></select>
-      <div class="flex justify-end gap-2"><button type="button" data-close class="px-3 py-1.5 text-xs rounded-lg bg-surface-800">Cancel</button><button id="launch-btn" class="px-4 py-1.5 text-xs rounded-lg bg-emerald-600 text-white">Start</button></div>
+      <div class="flex justify-end gap-2"><button type="button" data-close class="px-3 py-1.5 text-xs rounded-lg bg-surface-800">Cancel</button><button id="test-btn" type="button" class="px-4 py-1.5 text-xs rounded-lg bg-surface-800 border border-surface-700">Test</button><button id="launch-btn" class="px-4 py-1.5 text-xs rounded-lg bg-emerald-600 text-white">Start</button></div>
     </form>
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/xterm@5.3.0/lib/xterm.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/xterm-addon-fit@0.8.0/lib/xterm-addon-fit.min.js"></script>
   <script>
+    const TEST_PROMPT = "test123";
     const state = { email: "", repos: [], models: [], providers: null, host: null, activeId: localStorage.getItem("ca-session") || "", cli: "opencode", config: null };
     let term = null, fit = null, ws = null, connectedId = "";
 
@@ -249,14 +253,42 @@
     function active() {
       return sessions().find((session) => session.session_id === state.activeId) || null;
     }
-    function fillModels(select, selected) {
-      const groups = ["ergo", "claude", "grok"];
+    function modelsFor(cli) {
+      if (!cli) return state.models;
+      return state.models.filter((model) => Array.isArray(model.clis) && model.clis.includes(cli));
+    }
+    function chooseModel(models, selected, requireEnabled) {
+      const usable = requireEnabled ? models.filter((model) => model.enabled) : models;
+      const pool = usable.length ? usable : models;
+      if (pool.some((model) => model.id === selected)) return selected;
+      const fallback = state.providers?.default_model || "";
+      if (pool.some((model) => model.id === fallback)) return fallback;
+      return pool[0]?.id || "";
+    }
+    function fillModels(select, selected, cli, requireEnabled) {
+      const models = modelsFor(cli);
+      const groups = cli === "cursor-cli" ? ["grok"] : cli === "opencode" ? ["mantle", "claude"] : ["mantle", "claude", "grok"];
+      const chosen = chooseModel(models, selected, requireEnabled === true);
       select.innerHTML = groups.map((key) => {
-        const models = state.models.filter((model) => model.provider === key);
-        if (!models.length) return "";
-        const options = models.map((model) => `<option value="${esc(model.id)}" ${model.id === selected ? "selected" : ""} ${model.enabled ? "" : "disabled"}>${esc(model.label)}${model.enabled ? "" : " (no key)"}</option>`).join("");
-        return `<optgroup label="${esc(models[0].provider_name)}">${options}</optgroup>`;
+        const group = models.filter((model) => model.provider === key);
+        if (!group.length) return "";
+        const options = group.map((model) => `<option value="${esc(model.id)}" ${model.id === chosen ? "selected" : ""} ${model.enabled ? "" : "disabled"}>${esc(model.label)}${model.enabled ? "" : " (no key)"}</option>`).join("");
+        return `<optgroup label="${esc(group[0].provider_name)}">${options}</optgroup>`;
       }).join("");
+      if (chosen) select.value = chosen;
+      return chosen;
+    }
+    function paintKey(id, configured) {
+      const input = document.getElementById(`key-${id}`);
+      const button = document.getElementById(`replace-${id}`);
+      input.value = "";
+      input.classList.toggle("hidden", configured);
+      button.classList.toggle("hidden", !configured);
+    }
+    function readKey(id) {
+      const input = document.getElementById(`key-${id}`);
+      if (input.classList.contains("hidden")) return "";
+      return input.value.trim();
     }
     function showApp(show) {
       document.getElementById("login-view").classList.toggle("hidden", show);
@@ -324,7 +356,7 @@
       document.getElementById("archive-btn").classList.remove("hidden");
       document.getElementById("cwd-label").textContent = `${current.repo.local_path} (${current.branch})`;
       document.getElementById("tmux-label").textContent = current.session_id;
-      fillModels(document.getElementById("model-select"), current.model);
+      fillModels(document.getElementById("model-select"), current.model, current.agent_cli, false);
     }
     function renderHost() {
       const host = state.host;
@@ -425,7 +457,7 @@
         state.models = (await api("/api/models")).models;
         state.providers = await api("/api/providers");
         showApp(true);
-        const configured = ["ergo", "claude", "grok"].filter((key) => state.providers[key].configured).length;
+        const configured = ["mantle", "claude", "grok"].filter((key) => state.providers[key].configured).length;
         document.getElementById("provider-badge").textContent = `${configured}/3`;
         await refresh();
         setInterval(() => { refresh().catch((err) => toast(err.message, { sticky: true })); }, 4000);
@@ -512,9 +544,15 @@
     document.getElementById("open-ai").addEventListener("click", async () => {
       state.providers = await api("/api/providers");
       state.models = (await api("/api/models")).models;
-      document.getElementById("region-ergo").value = state.providers.ergo.region || "";
+      document.getElementById("region-mantle").value = state.providers.mantle.region || "";
       document.getElementById("endpoint-grok").value = state.providers.grok.endpoint || "";
-      fillModels(document.getElementById("default-model"), state.providers.default_model);
+      document.getElementById("clear-mantle").checked = false;
+      document.getElementById("clear-claude").checked = false;
+      document.getElementById("clear-grok").checked = false;
+      paintKey("mantle", state.providers.mantle.configured);
+      paintKey("claude", state.providers.claude.configured);
+      paintKey("grok", state.providers.grok.configured);
+      fillModels(document.getElementById("default-model"), state.providers.default_model, null, false);
       document.getElementById("mcp-url").textContent = state.config.mcp_url;
       const keys = await api("/api/mcp-keys");
       document.getElementById("mcp-key-list").innerHTML = keys.keys.map((key) => `<div class="flex justify-between gap-2 bg-surface-950 border border-surface-800 rounded-lg px-3 py-2"><span class="font-mono">${esc(key.prefix)}… ${esc(key.label)} ${key.revoked ? "(revoked)" : ""}</span>${key.revoked ? "" : `<button type="button" data-revoke="${esc(key.id)}" class="text-zinc-400">Revoke</button>`}</div>`).join("") || `<p class="text-zinc-500">No keys yet.</p>`;
@@ -537,20 +575,20 @@
       event.preventDefault();
       try {
         const body = {
-          ergo: { region: document.getElementById("region-ergo").value, clear: document.getElementById("clear-ergo").checked },
+          mantle: { region: document.getElementById("region-mantle").value, clear: document.getElementById("clear-mantle").checked },
           claude: { clear: document.getElementById("clear-claude").checked },
           grok: { endpoint: document.getElementById("endpoint-grok").value, clear: document.getElementById("clear-grok").checked },
           default_model: document.getElementById("default-model").value,
         };
-        const ergo = document.getElementById("key-ergo").value.trim();
-        const claude = document.getElementById("key-claude").value.trim();
-        const grok = document.getElementById("key-grok").value.trim();
-        if (ergo) body.ergo.api_key = ergo;
+        const mantle = readKey("mantle");
+        const claude = readKey("claude");
+        const grok = readKey("grok");
+        if (mantle) body.mantle.api_key = mantle;
         if (claude) body.claude.api_key = claude;
         if (grok) body.grok.api_key = grok;
         state.providers = await api("/api/providers", { method: "PUT", body });
         state.models = (await api("/api/models")).models;
-        const configured = ["ergo", "claude", "grok"].filter((key) => state.providers[key].configured).length;
+        const configured = ["mantle", "claude", "grok"].filter((key) => state.providers[key].configured).length;
         document.getElementById("provider-badge").textContent = `${configured}/3`;
         document.getElementById("ai-modal").classList.add("hidden");
         renderHeader();
@@ -581,15 +619,28 @@
       open.className = `py-2 rounded-md text-xs font-mono border ${state.cli === "opencode" ? "bg-emerald-600/20 text-emerald-300 border-emerald-500/40" : "text-zinc-400 border-transparent"}`;
       cursor.className = `py-2 rounded-md text-xs font-mono border ${state.cli === "cursor-cli" ? "bg-sky-600/20 text-sky-300 border-sky-500/40" : "text-zinc-400 border-transparent"}`;
     }
-    document.getElementById("pick-opencode").addEventListener("click", () => { state.cli = "opencode"; paintCli(); });
-    document.getElementById("pick-cursor").addEventListener("click", () => { state.cli = "cursor-cli"; paintCli(); });
+    function refillSessionModels() {
+      const select = document.getElementById("session-model");
+      fillModels(select, select.value, state.cli, true);
+    }
+    document.getElementById("pick-opencode").addEventListener("click", () => { state.cli = "opencode"; paintCli(); refillSessionModels(); });
+    document.getElementById("pick-cursor").addEventListener("click", () => { state.cli = "cursor-cli"; paintCli(); refillSessionModels(); });
+    ["mantle", "claude", "grok"].forEach((id) => {
+      document.getElementById(`replace-${id}`).addEventListener("click", () => {
+        const input = document.getElementById(`key-${id}`);
+        input.classList.remove("hidden");
+        input.value = "";
+        input.focus();
+        document.getElementById(`replace-${id}`).classList.add("hidden");
+      });
+    });
     function openSessionModal(slug) {
       const ready = state.repos.filter((repo) => repo.clone_status === "ready");
       document.getElementById("session-repo").innerHTML = ready.map((repo) => `<option value="${esc(repo.slug)}">${esc(repo.slug)}</option>`).join("");
       if (slug) document.getElementById("session-repo").value = slug;
       state.cli = "opencode";
       paintCli();
-      fillModels(document.getElementById("session-model"), state.providers?.default_model || "");
+      fillModels(document.getElementById("session-model"), state.providers?.default_model || "", state.cli, true);
       document.getElementById("session-prompt").value = "";
       document.getElementById("session-modal").classList.remove("hidden");
       paintSessionLock();
@@ -625,31 +676,43 @@
       const selected = state.repos.find((repo) => repo.slug === document.getElementById("session-repo").value);
       const warning = document.getElementById("lock-warning");
       const launch = document.getElementById("launch-btn");
+      const test = document.getElementById("test-btn");
       if (selected?.locked) {
         warning.textContent = `An agent is still working on ${selected.slug}. Wait until it is idle.`;
         warning.classList.remove("hidden");
         launch.disabled = true;
+        test.disabled = true;
       } else {
         warning.classList.add("hidden");
         launch.disabled = false;
+        test.disabled = false;
       }
     }
     document.getElementById("session-repo").addEventListener("change", paintSessionLock);
-    document.getElementById("session-form").addEventListener("submit", async (event) => {
-      event.preventDefault();
+    async function launchSession(prompt) {
       const body = {
         repo: document.getElementById("session-repo").value,
         agent_cli: state.cli,
         model: document.getElementById("session-model").value,
-        prompt: document.getElementById("session-prompt").value,
+        prompt,
       };
+      const created = await api("/api/sessions", { method: "POST", body });
+      state.activeId = created.session_id;
+      localStorage.setItem("ca-session", state.activeId);
+      if (created.suspended?.length) toast(`Suspended ${created.suspended.join(", ")}.`);
+      document.getElementById("session-modal").classList.add("hidden");
+      await selectSession(state.activeId);
+    }
+    document.getElementById("test-btn").addEventListener("click", async () => {
+      document.getElementById("session-prompt").value = TEST_PROMPT;
       try {
-        const created = await api("/api/sessions", { method: "POST", body });
-        state.activeId = created.session_id;
-        localStorage.setItem("ca-session", state.activeId);
-        if (created.suspended?.length) toast(`Suspended ${created.suspended.join(", ")}.`);
-        document.getElementById("session-modal").classList.add("hidden");
-        await selectSession(state.activeId);
+        await launchSession(TEST_PROMPT);
+      } catch (err) { toast(err.message, { sticky: true }); }
+    });
+    document.getElementById("session-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      try {
+        await launchSession(document.getElementById("session-prompt").value);
       } catch (err) { toast(err.message, { sticky: true }); }
     });
     boot();

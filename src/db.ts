@@ -100,4 +100,28 @@ function migrate(database: Database.Database): void {
   if (!names.has("agent_session_id")) {
     database.exec("ALTER TABLE agent_sessions ADD COLUMN agent_session_id TEXT NOT NULL DEFAULT ''");
   }
+  const legacy = database.prepare("SELECT meta FROM providers WHERE id = 'ergo'").get() as { meta: string } | undefined;
+  if (legacy) {
+    let meta: { region?: string } = {};
+    try {
+      meta = JSON.parse(legacy.meta || "{}") as { region?: string };
+    } catch {
+      meta = {};
+    }
+    if (!meta.region || meta.region === "us-east-1") meta.region = "us-east-2";
+    database.prepare("UPDATE providers SET id = 'mantle', meta = ? WHERE id = 'ergo'").run(JSON.stringify(meta));
+  }
+  const setting = database.prepare("SELECT value FROM settings WHERE key = 'default_model'").get() as
+    | { value: string }
+    | undefined;
+  if (setting?.value.startsWith("amazon-ergo/")) {
+    database.prepare("UPDATE settings SET value = ? WHERE key = 'default_model'").run("bedrock-mantle-oss/moonshot.kimi-k3");
+  } else if (setting?.value === "xai/grok-3") {
+    database.prepare("UPDATE settings SET value = ? WHERE key = 'default_model'").run("grok-4.7");
+  } else if (setting?.value === "composer/composer-1") {
+    database.prepare("UPDATE settings SET value = ? WHERE key = 'default_model'").run("composer-2.5");
+  }
+  database.prepare("UPDATE agent_sessions SET model = 'bedrock-mantle-oss/moonshot.kimi-k3' WHERE model LIKE 'amazon-ergo/%'").run();
+  database.prepare("UPDATE agent_sessions SET model = 'grok-4.7' WHERE model = 'xai/grok-3'").run();
+  database.prepare("UPDATE agent_sessions SET model = 'composer-2.5' WHERE model = 'composer/composer-1'").run();
 }

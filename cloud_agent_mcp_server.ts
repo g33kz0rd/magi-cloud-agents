@@ -166,7 +166,7 @@ server.registerTool(
         .string()
         .optional()
         .describe(
-          "Optional model override (e.g. 'anthropic/claude-sonnet-4-6', 'amazon-ergo/ergo-pro', 'xai/grok-3')."
+          "Optional model override (e.g. 'anthropic/claude-sonnet-4-6', 'bedrock-mantle-oss/moonshot.kimi-k3', 'grok-4.7')."
         ),
     },
   },

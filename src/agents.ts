@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { MODEL_CATALOG } from "./providers.js";
 import { run } from "./proc.js";
 
 export type AgentCli = "opencode" | "cursor-cli";
@@ -13,17 +14,17 @@ export function newAgentSessionId(cli: AgentCli): string {
   return randomUUID();
 }
 
-/** Catalog ids are not the model ids OpenCode sends to Bedrock. */
-export function openCodeModel(model: string): { id: string; effort: "low" | "medium" } | null {
-  if (model === "amazon-ergo/ergo-lite") return { id: "bedrock-runtime/global.amazon.ergo-1.0", effort: "low" };
-  if (model === "amazon-ergo/ergo-pro") return { id: "bedrock-runtime/global.amazon.ergo-1.0", effort: "medium" };
+/** Mantle catalog ids are already the OpenCode provider/model ids. */
+export function openCodeModel(model: string): { id: string } | null {
+  if (model.startsWith("bedrock-mantle-oss/")) return { id: model };
   return null;
 }
 
 export function commandModel(cli: AgentCli, model: string): string {
   if (!model) return "";
+  const known = MODEL_CATALOG.find((item) => item.id === model);
+  if (known && !known.clis.includes(cli)) return "";
   if (cli === "opencode") return openCodeModel(model)?.id || model;
-  if (model.startsWith("amazon-ergo/")) return "";
   return model;
 }
 

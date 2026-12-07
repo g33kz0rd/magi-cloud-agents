@@ -37,9 +37,15 @@ export function ensureAgentConfigs(home = process.env.HOME || "/home/gik"): void
   fs.writeFileSync(configPath, `${JSON.stringify(parsed, null, 2)}\n`);
 }
 
-/** Point OpenCode at Amazon Ergo through the Bedrock OpenAI-compatible endpoint. */
-export function configureOpenCode(options: { region: string; effort: "low" | "medium" }, home = process.env.HOME || "/home/gik"): void {
-  const region = /^[a-z]{2}-[a-z]+-\d+$/.test(options.region) ? options.region : "us-east-1";
+const MANTLE_MODELS = {
+  "moonshot.kimi-k3": { name: "Kimi K3 - 1M Context (Mantle)" },
+  "qwen.qwen3-coder-480b-a35b-instruct": { name: "Qwen3 Coder 480B (Mantle)" },
+  "deepseek.v3.2": { name: "DeepSeek V3.2 (Mantle)" },
+};
+
+/** Point OpenCode at the same Bedrock Mantle provider used in the local OpenCode config. */
+export function configureOpenCode(options: { region: string; model: string }, home = process.env.HOME || "/home/gik"): void {
+  const region = /^[a-z]{2}-[a-z]+-\d+$/.test(options.region) ? options.region : "us-east-2";
   const opencodeDir = path.join(home, ".config", "opencode");
   fs.mkdirSync(opencodeDir, { recursive: true });
   const configPath = path.join(opencodeDir, "opencode.json");
@@ -55,23 +61,18 @@ export function configureOpenCode(options: { region: string; effort: "low" | "me
   const providers = parsed.provider && typeof parsed.provider === "object" && !Array.isArray(parsed.provider)
     ? (parsed.provider as Record<string, unknown>)
     : {};
-  providers["bedrock-runtime"] = {
+  delete providers["bedrock-runtime"];
+  providers["bedrock-mantle-oss"] = {
     npm: "@ai-sdk/openai-compatible",
-    name: "Amazon Bedrock",
+    name: "Amazon Bedrock Mantle (OSS)",
     options: {
-      baseURL: `https://bedrock-runtime.${region}.amazonaws.com/openai/v1`,
+      baseURL: `https://bedrock-mantle.${region}.api.aws/v1`,
       apiKey: "{env:AWS_BEARER_TOKEN_BEDROCK}",
     },
-    models: {
-      "global.amazon.ergo-1.0": {
-        name: options.effort === "low" ? "Ergo Lite" : "Ergo Pro",
-        limit: { context: 1048568, output: 32768 },
-        options: { reasoningEffort: options.effort },
-      },
-    },
+    models: MANTLE_MODELS,
   };
   parsed.provider = providers;
-  parsed.model = "bedrock-runtime/global.amazon.ergo-1.0";
+  parsed.model = options.model;
   if (typeof parsed.$schema !== "string") parsed.$schema = "https://opencode.ai/config.json";
   fs.writeFileSync(configPath, `${JSON.stringify(parsed, null, 2)}\n`);
 }
