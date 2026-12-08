@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { classifyGit, type RepoSyncStatus } from "./classify.js";
+import { classifyGit, validBranch, type RepoSyncStatus } from "./classify.js";
 import { run } from "./proc.js";
 
 export interface GitStatus {
@@ -105,11 +105,228 @@ export async function prepareBranch(dir: string, branch: string): Promise<void> 
   if (checkout.code !== 0) throw new Error(checkout.stderr.trim() || `Could not create ${branch}`);
 }
 
+function gitMetaDir(dir: string): string {
+  const git = path.join(dir, ".git");
+  if (!fs.existsSync(git)) return git;
+  let stat: fs.Stats;
+  try {
+    stat = fs.statSync(git);
+  } catch {
+    return git;
+  }
+  if (stat.isDirectory()) return git;
+  let text = "";
+  try {
+    text = fs.readFileSync(git, "utf8");
+  } catch {
+    return git;
+  }
+  const match = text.match(/^gitdir:\s*(.+)\s*$/m);
+  if (!match?.[1]) return git;
+  const target = match[1];
+  return path.isAbsolute(target) ? target : path.resolve(dir, target);
+}
+
 export function ignorePlanDir(dir: string): void {
-  const exclude = path.join(dir, ".git", "info", "exclude");
+  const exclude = path.join(gitMetaDir(dir), "info", "exclude");
   fs.mkdirSync(path.dirname(exclude), { recursive: true });
   const current = fs.existsSync(exclude) ? fs.readFileSync(exclude, "utf8") : "";
   if (!current.split("\n").some((line) => line.trim() === ".opencode/")) {
     fs.appendFileSync(exclude, `${current.endsWith("\n") || current.length === 0 ? "" : "\n"}.opencode/\n`);
   }
+}
+
+const NESTED_SKIP = new Set([
+  ".git",
+  "node_modules",
+  "vendor",
+  "dist",
+  "build",
+  "target",
+  "coverage",
+  ".next",
+  ".nuxt",
+  ".output",
+  ".venv",
+  "venv",
+  "__pycache__",
+  ".tox",
+  ".gradle",
+  "Pods",
+  "bower_components",
+  ".cache",
+  ".turbo",
+  ".parcel-cache",
+]);
+
+export function cleanRelative(workdir: string): string {
+  const trimmed = workdir.trim().replace(/\\/g, "/").replace(/^\.\/+/, "").replace(/\/+$/, "");
+  if (!trimmed) return "";
+  if (trimmed.startsWith("/") || trimmed.includes("\0")) throw new Error("Invalid sub-repository path");
+  const parts = trimmed.split("/");
+  if (parts.some((part) => !part || part === "." || part === "..")) throw new Error("Invalid sub-repository path");
+  return parts.join("/");
+}
+
+export function nestedGitDir(root: string, workdir: string): string {
+  const base = path.resolve(root);
+  const rel = cleanRelative(workdir);
+  if (!fs.existsSync(path.join(base, ".git"))) {
+    throw new Error(fs.existsSync(base) ? "Directory is not a git repository" : "Repository directory is missing");
+  }
+  if (!rel) return base;
+  const abs = path.resolve(base, rel);
+  const relative = path.relative(base, abs);
+  if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) throw new Error("Invalid sub-repository path");
+  let realBase = base;
+  let realAbs = abs;
+  try {
+    realBase = fs.realpathSync(base);
+    realAbs = fs.realpathSync(abs);
+  } catch {
+    throw new Error("Sub-repository not found");
+  }
+  const realRelative = path.relative(realBase, realAbs);
+  if (!realRelative || realRelative.startsWith("..") || path.isAbsolute(realRelative)) {
+    throw new Error("Invalid sub-repository path");
+  }
+  if (!fs.existsSync(path.join(realAbs, ".git"))) throw new Error("Sub-repository not found");
+  return realAbs;
+}
+
+function submodulePaths(root: string): string[] {
+  const file = path.join(root, ".gitmodules");
+  if (!fs.existsSync(file)) return [];
+  let text = "";
+  try {
+    text = fs.readFileSync(file, "utf8");
+  } catch {
+    return [];
+  }
+  const paths: string[] = [];
+  for (const line of text.split("\n")) {
+    const match = line.match(/^\s*path\s*=\s*(.+?)\s*$/);
+    const rel = cleanSubmodulePath(match?.[1] || "");
+    if (!rel) continue;
+    if (fs.existsSync(path.join(root, rel, ".git"))) paths.push(rel);
+  }
+  return paths;
+}
+
+function cleanSubmodulePath(value: string): string {
+  try {
+    return cleanRelative(value);
+  } catch {
+    return "";
+  }
+}
+
+export function listNestedGitRepos(root: string, options?: { maxDepth?: number; maxVisits?: number }): string[] {
+  const maxDepth = options?.maxDepth ?? 5;
+  const maxVisits = options?.maxVisits ?? 4000;
+  const base = path.resolve(root);
+  if (!fs.existsSync(base)) return [];
+  const found = new Set<string>(submodulePaths(base));
+  let visits = 0;
+  const walk = (dir: string, depth: number): void => {
+    if (depth > maxDepth || visits >= maxVisits) return;
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (visits >= maxVisits) return;
+      if (!entry.isDirectory()) continue;
+      if (entry.name.startsWith(".") || NESTED_SKIP.has(entry.name)) continue;
+      visits += 1;
+      const full = path.join(dir, entry.name);
+      if (fs.existsSync(path.join(full, ".git"))) {
+        const rel = path.relative(base, full).split(path.sep).join("/");
+        if (rel && !rel.startsWith("..") && !path.isAbsolute(rel)) found.add(rel);
+      }
+      walk(full, depth + 1);
+    }
+  };
+  walk(base, 1);
+  return [...found].sort();
+}
+
+export async function defaultBranchName(dir: string): Promise<string> {
+  const symbolic = await run("git", ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"], {
+    cwd: dir,
+    timeoutMs: 15_000,
+  });
+  const fromOrigin = symbolic.stdout.trim().replace(/^origin\//, "");
+  if (symbolic.code === 0 && validBranch(fromOrigin)) return fromOrigin;
+  for (const name of ["main", "master"]) {
+    const remote = await run("git", ["show-ref", "--verify", "--quiet", `refs/remotes/origin/${name}`], {
+      cwd: dir,
+      timeoutMs: 15_000,
+    });
+    if (remote.code === 0) return name;
+    const local = await run("git", ["show-ref", "--verify", "--quiet", `refs/heads/${name}`], {
+      cwd: dir,
+      timeoutMs: 15_000,
+    });
+    if (local.code === 0) return name;
+  }
+  return "master";
+}
+
+async function branchExists(dir: string, ref: string): Promise<boolean> {
+  const result = await run("git", ["show-ref", "--verify", "--quiet", ref], { cwd: dir, timeoutMs: 15_000 });
+  return result.code === 0;
+}
+
+/** Branch a sync should update: origin's main or master, preferring whichever origin/HEAD names. */
+export async function syncBranchName(dir: string): Promise<string> {
+  const symbolic = await run("git", ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"], {
+    cwd: dir,
+    timeoutMs: 15_000,
+  });
+  const fromOrigin = symbolic.stdout.trim().replace(/^origin\//, "");
+  if (symbolic.code === 0 && (fromOrigin === "main" || fromOrigin === "master")) return fromOrigin;
+  for (const name of ["main", "master"]) {
+    if (await branchExists(dir, `refs/remotes/origin/${name}`)) return name;
+    if (await branchExists(dir, `refs/heads/${name}`)) return name;
+  }
+  if (symbolic.code === 0 && validBranch(fromOrigin)) return fromOrigin;
+  return "master";
+}
+
+function gitError(result: { stdout: string; stderr: string }, fallback: string): string {
+  return (result.stderr || result.stdout || fallback).trim().slice(0, 2000);
+}
+
+export async function syncDefaultBranch(dir: string): Promise<{ stashed: boolean; branch: string; summary: string }> {
+  if (!fs.existsSync(dir) || !fs.existsSync(path.join(dir, ".git"))) {
+    throw new Error(fs.existsSync(dir) ? "Directory is not a git repository" : "Repository directory is missing");
+  }
+  const fetch = await run("git", ["fetch", "origin", "--prune"], { cwd: dir, timeoutMs: 120_000 });
+  if (fetch.code !== 0) throw new Error(gitError(fetch, "git fetch failed"));
+  const branch = await syncBranchName(dir);
+  const stash = await run("git", ["stash", "push", "-u", "-m", "cloud-agent: sync before pull"], {
+    cwd: dir,
+    timeoutMs: 120_000,
+  });
+  if (stash.code !== 0) throw new Error(gitError(stash, "git stash failed"));
+  const stashed = !/no local changes to save/i.test(`${stash.stdout}\n${stash.stderr}`);
+  const fail = (message: string): never => {
+    const text = message.trim() || "Sync failed";
+    throw new Error(stashed ? `Local changes were stashed. ${text}` : text);
+  };
+  const local = await branchExists(dir, `refs/heads/${branch}`);
+  const checkoutArgs = local ? ["checkout", branch] : ["checkout", "-B", branch, `origin/${branch}`];
+  const checkout = await run("git", checkoutArgs, { cwd: dir, timeoutMs: 30_000 });
+  if (checkout.code !== 0) fail(gitError(checkout, `Could not checkout ${branch}`));
+  const pull = await run("git", ["pull", "--ff-only", "origin", branch], { cwd: dir, timeoutMs: 120_000 });
+  if (pull.code !== 0) fail(gitError(pull, "git pull failed"));
+  const summary = [pull.stdout, pull.stderr]
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .join("\n")
+    .slice(0, 500);
+  return { stashed, branch, summary: summary || `Updated ${branch}` };
 }

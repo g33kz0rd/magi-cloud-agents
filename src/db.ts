@@ -103,6 +103,9 @@ function migrate(database: Database.Database): void {
   if (!names.has("queued")) {
     database.exec("ALTER TABLE agent_sessions ADD COLUMN queued INTEGER NOT NULL DEFAULT 0");
   }
+  if (!names.has("workdir")) {
+    database.exec("ALTER TABLE agent_sessions ADD COLUMN workdir TEXT NOT NULL DEFAULT ''");
+  }
   const legacy = database.prepare("SELECT meta FROM providers WHERE id = 'ergo'").get() as { meta: string } | undefined;
   if (legacy) {
     let meta: { region?: string } = {};

@@ -25,7 +25,7 @@ import { hostInfo } from "./host.js";
 import { handleMcp } from "./mcp.js";
 import { modelsPublic, providerPublic, saveProviders } from "./providers.js";
 import { attachPty } from "./pty.js";
-import { githubRepos, listRepos, queueClone, repoInfo, repoStatus, updateRepoTargets } from "./repos.js";
+import { githubRepos, listRepos, queueClone, repoInfo, repoStatus, syncRepo, updateRepoTargets } from "./repos.js";
 import { archiveSession, attachSession, changeModel, createSession, executePlan, resumeSession, sessionInfo, suspendSession } from "./sessions.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -49,13 +49,14 @@ function needsAuth(url: string): boolean {
   return pathname.startsWith("/api/");
 }
 
-function parseRepoRef(rest: string): { key: string; status: boolean } {
-  const suffix = "/status";
-  if (rest.endsWith(suffix)) {
+function parseRepoRef(rest: string): { key: string; action: "info" | "status" | "sync" } {
+  for (const action of ["status", "sync"] as const) {
+    const suffix = `/${action}`;
+    if (!rest.endsWith(suffix)) continue;
     const prefix = rest.slice(0, -suffix.length);
-    if (prefix.includes("/") || prefix.startsWith("repo_")) return { key: prefix, status: true };
+    if (prefix.includes("/") || prefix.startsWith("repo_")) return { key: prefix, action };
   }
-  return { key: rest, status: false };
+  return { key: rest, action: "info" };
 }
 
 async function guard(request: FastifyRequest, reply: FastifyReply): Promise<boolean> {
@@ -216,8 +217,24 @@ export async function buildApp() {
     try {
       const rest = (request.params as { "*": string })["*"];
       const ref = parseRepoRef(rest);
-      if (ref.status) return await repoStatus(ref.key);
+      if (ref.action === "sync") throw new HttpError(404, "Not found");
+      if (ref.action === "status") {
+        const query = request.query as { path?: string };
+        return await repoStatus(ref.key, typeof query.path === "string" ? query.path : "");
+      }
       return repoInfo(ref.key);
+    } catch (err) {
+      sendError(reply, err, request.log);
+    }
+  });
+
+  app.post("/api/repos/*", async (request, reply) => {
+    try {
+      const rest = (request.params as { "*": string })["*"];
+      const ref = parseRepoRef(rest);
+      if (ref.action !== "sync") throw new HttpError(404, "Not found");
+      const body = (request.body ?? {}) as { path?: string };
+      return await syncRepo(ref.key, typeof body.path === "string" ? body.path : "");
     } catch (err) {
       sendError(reply, err, request.log);
     }

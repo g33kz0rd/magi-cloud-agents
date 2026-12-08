@@ -180,7 +180,12 @@
     <div class="bg-surface-900 border border-surface-700 rounded-xl max-w-lg w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto">
       <div class="flex justify-between items-start gap-3">
         <div class="min-w-0">
-          <h3 id="repo-info-title" class="text-white font-semibold truncate">Repository</h3>
+          <div class="flex items-center gap-2 min-w-0">
+            <h3 id="repo-info-title" class="text-white font-semibold truncate">Repository</h3>
+            <button id="repo-sync" type="button" title="Stash changes and pull latest from main or master" class="p-1 rounded text-zinc-400 hover:bg-surface-800 hover:text-emerald-300 disabled:opacity-30">
+              <svg viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 4v11"/><path d="m7 11 5 5 5-5"/><path d="M5 20h14"/></svg>
+            </button>
+          </div>
           <p id="repo-info-meta" class="text-[11px] font-mono text-zinc-500 truncate"></p>
         </div>
         <button type="button" data-close class="text-zinc-400 hover:text-white">✕</button>
@@ -226,6 +231,19 @@
     const TEST_PROMPT = "test123";
     const state = { email: "", repos: [], models: [], providers: null, host: null, activeId: localStorage.getItem("ca-session") || "", cli: "cursor-cli", config: null };
     let term = null, fit = null, ws = null, connectedId = "";
+    const syncing = new Set();
+    function loadCollapsed() {
+      try {
+        const parsed = JSON.parse(localStorage.getItem("ca-collapsed") || "[]");
+        return new Set(Array.isArray(parsed) ? parsed.filter((item) => typeof item === "string") : []);
+      } catch {
+        return new Set();
+      }
+    }
+    const collapsedTrees = loadCollapsed();
+    function treeKey(slug, path) {
+      return path ? `${slug}\t${path}` : slug;
+    }
 
     function esc(value) {
       return String(value ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
@@ -270,7 +288,18 @@
       await refresh();
     }
     function sessions() {
-      return state.repos.flatMap((repo) => repo.sessions.map((session) => ({ ...session, repo })));
+      return state.repos.flatMap((repo) => {
+        const nodes = [{ path: "", sessions: repo.sessions || [], locked: repo.locked }, ...(repo.children || [])];
+        return nodes.flatMap((node) => (node.sessions || []).map((session) => ({
+          ...session,
+          repo: {
+            ...repo,
+            workdir: node.path || "",
+            locked: node.locked,
+            local_path: node.path ? `${String(repo.local_path).replace(/\/$/, "")}/${node.path}` : repo.local_path,
+          },
+        })));
+      });
     }
     function active() {
       return sessions().find((session) => session.session_id === state.activeId) || null;
@@ -326,32 +355,73 @@
         return;
       }
       const icon = (path) => `<svg viewBox="0 0 24 24" class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2">${path}</svg>`;
-      root.innerHTML = state.repos.map((repo) => {
-        const sessionsHtml = repo.sessions.map((session) => {
-          const selected = session.session_id === state.activeId;
-          const color = session.state === "working" ? "bg-emerald-400" : session.state === "waiting" ? "bg-amber-400" : session.state === "error" ? "bg-red-400" : session.state === "finished" ? "bg-sky-400" : "bg-zinc-600";
-          return `<div class="flex items-start gap-1 ${selected ? "bg-surface-800 text-white border border-surface-700" : "text-zinc-400"} rounded-lg px-1.5 py-1">
-            <button data-session="${esc(session.session_id)}" class="flex-1 min-w-0 text-left px-1 py-1 text-xs">
-              <div class="flex items-center gap-2"><span class="w-2 h-2 rounded-full ${color}"></span><span class="truncate">${esc(sessionName(session))}</span></div>
-              <div class="pl-4 mt-1 text-[10px] font-mono text-zinc-500">${esc(session.agent_cli)} · ${esc(session.state)}</div>
-            </button>
-            <button data-archive="${esc(session.session_id)}" title="Archive" class="mt-1 p-1 rounded text-zinc-500 hover:text-zinc-200 hover:bg-surface-700">${icon('<path d="M3 7h18M5 7v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V7M9 11h6"/>')}</button>
-          </div>`;
-        }).join("");
-        const archived = repo.archived_sessions || [];
-        const badge = repo.clone_status === "ready" ? (repo.locked ? "1/1 active" : "idle") : esc(repo.clone_status);
-        const startDisabled = repo.clone_status === "ready" ? "" : "disabled";
-        return `<section class="space-y-1">
-          <div class="px-2 flex items-center gap-1 text-xs text-zinc-400">
-            <button type="button" data-repo-info="${esc(repo.slug)}" title="Repository information" class="truncate flex-1 min-w-0 text-left bg-transparent text-zinc-200 hover:text-white">${esc(repo.slug)}</button>
-            <span class="font-mono text-[10px]">${badge}</span>
-            <button data-start-repo="${esc(repo.slug)}" title="Start session" ${startDisabled} class="p-1 rounded text-emerald-400 hover:bg-surface-800 disabled:opacity-30 disabled:pointer-events-none">${icon('<path d="M12 5v14M5 12h14"/>')}</button>
-            <button data-archives="${esc(repo.slug)}" title="Archived sessions" class="p-1 rounded text-zinc-400 hover:bg-surface-800 hover:text-zinc-200 inline-flex items-center gap-0.5">${icon('<path d="M3 7h18M5 7v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V7M9 11h6"/>')}${archived.length ? `<span class="text-[10px] font-mono">${archived.length}</span>` : ""}</button>
-          </div>
-          <div class="space-y-1">${sessionsHtml}</div>
-          ${repo.clone_error ? `<p class="px-2 text-[10px] text-red-400">${esc(repo.clone_error)}</p>` : ""}
-        </section>`;
+      const sessionRows = (list) => (list || []).map((session) => {
+        const selected = session.session_id === state.activeId;
+        const color = session.state === "working" ? "bg-emerald-400" : session.state === "waiting" ? "bg-amber-400" : session.state === "error" ? "bg-red-400" : session.state === "finished" ? "bg-sky-400" : "bg-zinc-600";
+        return `<div class="flex items-start gap-1 ${selected ? "bg-surface-800 text-white border border-surface-700" : "text-zinc-400"} rounded-lg px-1.5 py-1">
+          <button data-session="${esc(session.session_id)}" class="flex-1 min-w-0 text-left px-1 py-1 text-xs">
+            <div class="flex items-center gap-2"><span class="w-2 h-2 rounded-full ${color}"></span><span class="truncate">${esc(sessionName(session))}</span></div>
+            <div class="pl-4 mt-1 text-[10px] font-mono text-zinc-500">${esc(session.agent_cli)} · ${esc(session.state)}</div>
+          </button>
+          <button data-archive="${esc(session.session_id)}" title="Archive" class="mt-1 p-1 rounded text-zinc-500 hover:text-zinc-200 hover:bg-surface-700">${icon('<path d="M3 7h18M5 7v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V7M9 11h6"/>')}</button>
+        </div>`;
       }).join("");
+      const nestChildren = (children) => {
+        const nodes = (children || []).map((child) => ({ ...child, children: [] }));
+        const roots = [];
+        for (const node of nodes) {
+          let parent = null;
+          for (const other of nodes) {
+            if (other === node || !node.path.startsWith(`${other.path}/`)) continue;
+            if (!parent || other.path.length > parent.path.length) parent = other;
+          }
+          if (parent) parent.children.push(node);
+          else roots.push(node);
+        }
+        const sortTree = (list) => {
+          list.sort((a, b) => a.path.localeCompare(b.path));
+          for (const node of list) sortTree(node.children);
+        };
+        sortTree(roots);
+        return roots;
+      };
+      const renderNode = (repo, node, parentPath, depth) => {
+        const nodePath = node.path || "";
+        const relative = nodePath ? nodePath.slice(parentPath ? parentPath.length + 1 : 0) : repo.slug;
+        const label = relative || nodePath || repo.slug;
+        const full = nodePath ? `${repo.slug} / ${nodePath}` : repo.slug;
+        const key = treeKey(repo.slug, nodePath);
+        const kids = node.children || [];
+        const expanded = !collapsedTrees.has(key);
+        const ready = repo.clone_status === "ready";
+        const badge = ready ? (node.locked ? "1/1 active" : "idle") : esc(repo.clone_status);
+        const archived = node.archived_sessions || [];
+        const chevron = kids.length
+          ? `<button type="button" data-toggle-tree="${esc(key)}" title="${expanded ? "Collapse" : "Expand"}" class="p-0.5 rounded text-zinc-500 hover:text-zinc-200">${icon(expanded ? '<path d="m6 9 6 6 6-6"/>' : '<path d="m9 6 6 6-6 6"/>')}</button>`
+          : `<span class="inline-block w-4 shrink-0"></span>`;
+        const childrenHtml = expanded ? kids.map((child) => renderNode(repo, child, nodePath, depth + 1)).join("") : "";
+        const body = expanded
+          ? `<div class="space-y-1">${sessionRows(node.sessions)}</div>${childrenHtml}${!nodePath && repo.clone_error ? `<p class="px-2 text-[10px] text-red-400">${esc(repo.clone_error)}</p>` : ""}`
+          : "";
+        return `<section class="space-y-1 ${depth ? "border-l border-surface-800 pl-1" : ""}" style="margin-left:${depth ? 8 : 0}px">
+          <div class="px-1 flex items-center gap-1 text-xs text-zinc-400">
+            ${chevron}
+            <button type="button" data-repo-info="${esc(repo.slug)}" data-repo-path="${esc(nodePath)}" title="${esc(full + " — repository information")}" class="truncate flex-1 min-w-0 text-left bg-transparent text-zinc-200 hover:text-white">${esc(label)}</button>
+            <button type="button" data-sync-repo="${esc(repo.slug)}" data-sync-path="${esc(nodePath)}" title="Stash changes and pull latest from main or master" ${ready && !syncing.has(key) ? "" : "disabled"} class="p-1 rounded text-zinc-400 hover:bg-surface-800 hover:text-emerald-300 disabled:opacity-30 disabled:pointer-events-none">${icon('<path d="M12 4v11"/><path d="m7 11 5 5 5-5"/><path d="M5 20h14"/>')}</button>
+            <span class="font-mono text-[10px] shrink-0">${badge}</span>
+            <button type="button" data-start-repo="${esc(repo.slug)}" data-start-path="${esc(nodePath)}" title="Start session" ${ready ? "" : "disabled"} class="p-1 rounded text-emerald-400 hover:bg-surface-800 disabled:opacity-30 disabled:pointer-events-none">${icon('<path d="M12 5v14M5 12h14"/>')}</button>
+            <button type="button" data-archives="${esc(repo.slug)}" data-archive-path="${esc(nodePath)}" title="Archived sessions" class="p-1 rounded text-zinc-400 hover:bg-surface-800 hover:text-zinc-200 inline-flex items-center gap-0.5">${icon('<path d="M3 7h18M5 7v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V7M9 11h6"/>')}${archived.length ? `<span class="text-[10px] font-mono">${archived.length}</span>` : ""}</button>
+          </div>
+          ${body}
+        </section>`;
+      };
+      root.innerHTML = state.repos.map((repo) => renderNode(repo, {
+        path: "",
+        sessions: repo.sessions,
+        archived_sessions: repo.archived_sessions,
+        locked: repo.locked,
+        children: nestChildren(repo.children || []),
+      }, "", 0)).join("");
     }
     function renderHeader() {
       const current = active();
@@ -368,8 +438,9 @@
       }
       document.getElementById("session-title").textContent = sessionName(current);
       const repoBadge = document.getElementById("repo-badge");
-      repoBadge.textContent = current.repo.slug;
+      repoBadge.textContent = current.repo.workdir ? `${current.repo.slug} / ${current.repo.workdir}` : current.repo.slug;
       repoBadge.dataset.slug = current.repo.slug;
+      repoBadge.dataset.path = current.repo.workdir || "";
       repoBadge.classList.remove("hidden");
       const cli = document.getElementById("cli-badge");
       cli.textContent = current.agent_cli;
@@ -527,6 +598,20 @@
     });
     document.getElementById("logout").addEventListener("click", async () => { await api("/auth/logout", { method: "POST", body: {} }); location.href = "/"; });
     document.getElementById("sidebar-tree").addEventListener("click", async (event) => {
+      const toggle = event.target.closest("[data-toggle-tree]");
+      if (toggle) {
+        const key = toggle.dataset.toggleTree;
+        if (collapsedTrees.has(key)) collapsedTrees.delete(key);
+        else collapsedTrees.add(key);
+        localStorage.setItem("ca-collapsed", JSON.stringify([...collapsedTrees]));
+        renderSidebar();
+        return;
+      }
+      const sync = event.target.closest("[data-sync-repo]");
+      if (sync) {
+        await runSync(sync.dataset.syncRepo, sync.dataset.syncPath || "");
+        return;
+      }
       const archive = event.target.closest("[data-archive]");
       if (archive) {
         try {
@@ -542,11 +627,11 @@
         return;
       }
       const start = event.target.closest("[data-start-repo]");
-      if (start) { openSessionModal(start.dataset.startRepo); return; }
+      if (start) { openSessionModal(start.dataset.startRepo, start.dataset.startPath || ""); return; }
       const archives = event.target.closest("[data-archives]");
-      if (archives) { openArchiveModal(archives.dataset.archives); return; }
+      if (archives) { openArchiveModal(archives.dataset.archives, archives.dataset.archivePath || ""); return; }
       const info = event.target.closest("[data-repo-info]");
-      if (info) { openRepoInfo(info.dataset.repoInfo); return; }
+      if (info) { openRepoInfo(info.dataset.repoInfo, info.dataset.repoPath || ""); return; }
       const button = event.target.closest("[data-session]");
       if (!button) return;
       await selectSession(button.dataset.session);
@@ -687,10 +772,29 @@
         document.getElementById(`replace-${id}`).classList.add("hidden");
       });
     });
-    function openSessionModal(slug) {
-      const ready = state.repos.filter((repo) => repo.clone_status === "ready");
-      document.getElementById("session-repo").innerHTML = ready.map((repo) => `<option value="${esc(repo.slug)}">${esc(repo.slug)}</option>`).join("");
-      if (slug) document.getElementById("session-repo").value = slug;
+    function repoOptionValue(slug, path) {
+      return path ? `${slug}\t${path}` : slug;
+    }
+    function selectedSessionTarget() {
+      const raw = document.getElementById("session-repo").value;
+      const tab = raw.indexOf("\t");
+      const slug = tab === -1 ? raw : raw.slice(0, tab);
+      const workdir = tab === -1 ? "" : raw.slice(tab + 1);
+      const repo = state.repos.find((item) => item.slug === slug);
+      if (!repo) return null;
+      if (!workdir) return { slug, workdir: "", locked: repo.locked, label: repo.slug };
+      const child = (repo.children || []).find((item) => item.path === workdir);
+      return { slug, workdir, locked: Boolean(child?.locked), label: `${repo.slug} / ${workdir}` };
+    }
+    function openSessionModal(slug, path) {
+      const choices = [];
+      for (const repo of state.repos) {
+        if (repo.clone_status !== "ready") continue;
+        choices.push({ slug: repo.slug, path: "", label: repo.slug });
+        for (const child of repo.children || []) choices.push({ slug: repo.slug, path: child.path, label: `${repo.slug} / ${child.path}` });
+      }
+      document.getElementById("session-repo").innerHTML = choices.map((choice) => `<option value="${esc(repoOptionValue(choice.slug, choice.path))}">${esc(choice.label)}</option>`).join("");
+      if (slug) document.getElementById("session-repo").value = repoOptionValue(slug, path || "");
       state.cli = defaultAgent();
       paintCli();
       fillModels(document.getElementById("session-model"), state.providers?.default_model || "", state.cli, true);
@@ -723,30 +827,43 @@
       if (archived.length) parts.push(`<p class="text-[10px] uppercase tracking-wide text-zinc-500 pt-2">Archived</p>${archived.map(line).join("")}`);
       document.getElementById("repo-info-sessions").innerHTML = parts.join("") || `<p class="text-zinc-500">No sessions for this repo.</p>`;
     }
-    async function openRepoInfo(slug) {
+    function repoNode(repo, path) {
+      if (!path) return repo;
+      return (repo.children || []).find((item) => item.path === path) || null;
+    }
+    async function openRepoInfo(slug, path) {
       const repo = state.repos.find((item) => item.slug === slug);
       if (!repo) return;
+      const node = repoNode(repo, path || "");
+      if (!node) return;
       const request = ++repoInfoRequest;
-      document.getElementById("repo-info-title").textContent = repo.slug;
-      document.getElementById("repo-info-meta").textContent = repo.id;
+      const where = path ? `${repo.slug} / ${path}` : repo.slug;
+      document.getElementById("repo-info-title").textContent = where;
+      document.getElementById("repo-info-meta").textContent = path || repo.id;
+      const syncButton = document.getElementById("repo-sync");
+      syncButton.dataset.slug = repo.slug;
+      syncButton.dataset.path = path || "";
+      syncButton.disabled = repo.clone_status !== "ready" || syncing.has(treeKey(repo.slug, path || ""));
       const github = document.getElementById("repo-github");
       github.href = `https://github.com/${repo.slug.split("/").map((part) => encodeURIComponent(part)).join("/")}`;
       const base = [
-        fact("Path", repo.local_path),
+        fact("Path", path ? `${String(repo.local_path).replace(/\/$/, "")}/${path}` : repo.local_path),
         fact("Clone", repo.clone_status),
-        fact("Lock", repo.locked ? "An agent is working" : "Idle"),
+        fact("Lock", node.locked ? "An agent is working" : "Idle"),
         fact("Added", formatWhen(repo.created_at)),
         fact("Updated", formatWhen(repo.updated_at)),
       ];
+      if (!path && (repo.children || []).length) base.push(fact("Sub-repositories", String(repo.children.length)));
       if (repo.clone_error) base.push(fact("Clone error", repo.clone_error));
       const facts = document.getElementById("repo-info-facts");
       facts.innerHTML = repo.clone_status === "ready" ? `${base.join("")}${fact("Git", "Checking…")}` : base.join("");
-      paintRepoSessions(repo);
+      paintRepoSessions(node);
       document.getElementById("repo-info-modal").classList.remove("hidden");
       if (repo.clone_status !== "ready") return;
       try {
         const encoded = repo.slug.split("/").map((part) => encodeURIComponent(part)).join("/");
-        const status = await api(`/api/repos/${encoded}/status`);
+        const query = path ? `?path=${encodeURIComponent(path)}` : "";
+        const status = await api(`/api/repos/${encoded}/status${query}`);
         if (request !== repoInfoRequest) return;
         const gitFacts = [
           fact("Branch", status.branch),
@@ -762,14 +879,50 @@
       }
     }
     document.getElementById("repo-badge").addEventListener("click", () => {
-      const slug = document.getElementById("repo-badge").dataset.slug;
-      if (slug) openRepoInfo(slug);
+      const badge = document.getElementById("repo-badge");
+      if (badge.dataset.slug) openRepoInfo(badge.dataset.slug, badge.dataset.path || "");
     });
-    function openArchiveModal(slug) {
+    document.getElementById("repo-sync").addEventListener("click", async () => {
+      const button = document.getElementById("repo-sync");
+      if (!button.dataset.slug) return;
+      await runSync(button.dataset.slug, button.dataset.path || "");
+    });
+    async function runSync(slug, workdir) {
+      const key = treeKey(slug, workdir || "");
+      if (!slug || syncing.has(key)) return;
+      syncing.add(key);
+      renderSidebar();
+      const syncButton = document.getElementById("repo-sync");
+      if (syncButton.dataset.slug === slug && (syncButton.dataset.path || "") === (workdir || "")) syncButton.disabled = true;
+      toast("Stashing changes and pulling latest…", { sticky: true });
+      try {
+        const encoded = slug.split("/").map((part) => encodeURIComponent(part)).join("/");
+        const result = await api(`/api/repos/${encoded}/sync`, { method: "POST", body: { path: workdir || "" } });
+        const name = workdir ? `${slug} / ${workdir}` : slug;
+        toast(result.stashed ? `Stashed local changes and pulled ${result.branch} for ${name}.` : `Pulled ${result.branch} for ${name}.`);
+        await refresh();
+        const modal = document.getElementById("repo-info-modal");
+        const current = document.getElementById("repo-sync");
+        if (!modal.classList.contains("hidden") && current.dataset.slug === slug && (current.dataset.path || "") === (workdir || "")) {
+          await openRepoInfo(slug, workdir || "");
+        }
+      } catch (err) {
+        toast(err.message, { sticky: true });
+      } finally {
+        syncing.delete(key);
+        renderSidebar();
+        const button = document.getElementById("repo-sync");
+        if (button.dataset.slug === slug && (button.dataset.path || "") === (workdir || "") && !document.getElementById("repo-info-modal").classList.contains("hidden")) {
+          button.disabled = false;
+        }
+      }
+    }
+    function openArchiveModal(slug, path) {
       const repo = state.repos.find((item) => item.slug === slug);
+      const node = path ? (repo?.children || []).find((item) => item.path === path) : repo;
       const list = document.getElementById("archive-list");
-      document.getElementById("archive-title").textContent = `Archived · ${slug}`;
-      const rows = repo?.archived_sessions || [];
+      document.getElementById("archive-title").textContent = path ? `Archived · ${slug} / ${path}` : `Archived · ${slug}`;
+      const rows = node?.archived_sessions || [];
       list.innerHTML = rows.length ? rows.map((session) => `<div class="flex items-center gap-2 rounded-lg border border-surface-800 px-3 py-2">
         <div class="min-w-0 flex-1">
           <div class="text-zinc-200 truncate">${esc(sessionName(session))}</div>
@@ -793,14 +946,14 @@
     });
     document.getElementById("new-session-btn").addEventListener("click", () => openSessionModal());
     function paintSessionLock() {
-      const selected = state.repos.find((repo) => repo.slug === document.getElementById("session-repo").value);
+      const selected = selectedSessionTarget();
       const warning = document.getElementById("lock-warning");
       const launch = document.getElementById("launch-btn");
       const test = document.getElementById("test-btn");
       launch.disabled = false;
       test.disabled = false;
       if (selected?.locked) {
-        warning.textContent = `An agent is working on ${selected.slug}. This session will wait until it stops, then start.`;
+        warning.textContent = `An agent is working on ${selected.label}. This session will wait until it stops, then start.`;
         warning.classList.remove("hidden");
       } else {
         warning.classList.add("hidden");
@@ -808,12 +961,14 @@
     }
     document.getElementById("session-repo").addEventListener("change", paintSessionLock);
     async function launchSession(prompt) {
+      const selected = selectedSessionTarget();
       const body = {
-        repo: document.getElementById("session-repo").value,
+        repo: selected?.slug || document.getElementById("session-repo").value,
         agent_cli: state.cli,
         model: document.getElementById("session-model").value,
         prompt,
       };
+      if (selected?.workdir) body.workdir = selected.workdir;
       const created = await api("/api/sessions", { method: "POST", body });
       state.activeId = created.session_id;
       localStorage.setItem("ca-session", state.activeId);

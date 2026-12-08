@@ -10,7 +10,7 @@
   "scripts": {
     "build": "tsc",
     "start": "node dist/index.js",
-    "test": "tsc && node --test dist/classify.test.js dist/crypto.test.js dist/lan.test.js dist/agents.test.js dist/pty.test.js",
+    "test": "tsc && node --test dist/classify.test.js dist/crypto.test.js dist/lan.test.js dist/agents.test.js dist/pty.test.js dist/git.test.js",
     "mcp": "node --experimental-strip-types cloud_agent_mcp_server.ts"
   },
   "dependencies": {

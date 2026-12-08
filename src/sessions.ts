@@ -8,7 +8,7 @@ import { validBranch } from "./classify.js";
 import { config } from "./context.js";
 import { db } from "./db.js";
 import { HttpError } from "./errors.js";
-import { ignorePlanDir } from "./git.js";
+import { cleanRelative, defaultBranchName, ignorePlanDir, nestedGitDir } from "./git.js";
 import { run } from "./proc.js";
 import { assertModelAllowed, defaultAgent, defaultModel, providerEnv, resolveCatalogModel } from "./providers.js";
 import { findRepo, type RepoRow } from "./repos.js";
@@ -17,6 +17,7 @@ import { capturePane, isPaneStopped, paneState, sendKeys, shellQuote, signalPane
 export interface SessionRow {
   id: string;
   repo_id: string;
+  workdir: string;
   branch: string;
   agent_cli: AgentCli;
   model: string;
@@ -33,6 +34,7 @@ export interface SessionRow {
 
 export interface StartInput {
   repo: string;
+  workdir?: string | null;
   branch?: string | null;
   agent_cli?: AgentCli | null;
   model?: string | null;
@@ -99,29 +101,31 @@ async function startSession(
   const id = `sess_${randomBytes(4).toString("hex")}`;
   const agentSessionId = newAgentSessionId(cli);
   const title = sessionTitle(kind.mode === "prompt" ? kind.prompt : input.plan_md || "");
-  const branch = await defaultBranch(repo.local_path);
+  const place = repoPlace(repo, input.workdir);
+  const branch = await defaultBranchName(place.dir);
   if (!validBranch(branch)) throw new HttpError(400, "Invalid branch name");
   return withGate(async () => {
     const running =
       kind.mode === "prompt"
         ? (db()
             .prepare(
-              "SELECT id FROM agent_sessions WHERE repo_id = ? AND (state = 'working' OR queued = 2) LIMIT 1",
+              "SELECT id FROM agent_sessions WHERE repo_id = ? AND workdir = ? AND (state = 'working' OR queued = 2) LIMIT 1",
             )
-            .get(repo.id) as { id: string } | undefined)
+            .get(repo.id, place.relative) as { id: string } | undefined)
         : undefined;
     const hold = Boolean(running);
-    const suspended = kind.mode === "plan" ? await suspendOthers(repo.id) : [];
+    const suspended = kind.mode === "plan" ? await suspendOthers(repo.id, place.relative) : [];
     const now = new Date().toISOString();
     db()
       .prepare(
         `INSERT INTO agent_sessions
-          (id, repo_id, branch, agent_cli, model, state, tmux_name, title, agent_session_id, last_agent_message, error_message, created_at, updated_at, queued)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', NULL, ?, ?, ?)`,
+          (id, repo_id, workdir, branch, agent_cli, model, state, tmux_name, title, agent_session_id, last_agent_message, error_message, created_at, updated_at, queued)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', NULL, ?, ?, ?)`,
       )
       .run(
         id,
         repo.id,
+        place.relative,
         branch,
         cli,
         model,
@@ -134,19 +138,19 @@ async function startSession(
         hold ? 1 : 0,
       );
     if (hold && kind.mode === "prompt") {
-      ignorePlanDir(repo.local_path);
+      ignorePlanDir(place.dir);
       const dir = path.join(config().dataDir, "sessions", id);
       fs.mkdirSync(dir, { recursive: true });
       fs.writeFileSync(path.join(dir, "prompt.txt"), kind.prompt, { mode: 0o600 });
       return { session_id: id, branch, agent_cli: cli, suspended, queued: true };
     }
     try {
-      if (kind.mode === "plan") writePlan(repo.local_path, input.plan_md || "", input.mockup_html || "");
-      else ignorePlanDir(repo.local_path);
+      if (kind.mode === "plan") writePlan(place.dir, input.plan_md || "", input.mockup_html || "");
+      else ignorePlanDir(place.dir);
       await launch(repo, id, branch, cli, model, kind.mode === "plan", kind.mode === "prompt" ? kind.prompt : "", {
         id: agentSessionId,
         reattach: false,
-      });
+      }, place.dir);
     } catch (err) {
       const message = err instanceof Error ? err.message : "failed to start session";
       setState(id, "error", message);
@@ -170,10 +174,10 @@ function claimQueued(row: SessionRow): boolean {
          AND state = 'waiting'
          AND NOT EXISTS (
            SELECT 1 FROM agent_sessions
-           WHERE repo_id = ? AND id != ? AND (state = 'working' OR queued = 2)
+           WHERE repo_id = ? AND workdir = ? AND id != ? AND (state = 'working' OR queued = 2)
          )`,
     )
-    .run(new Date().toISOString(), row.id, row.repo_id, row.id);
+    .run(new Date().toISOString(), row.id, row.repo_id, row.workdir || "", row.id);
   return result.changes === 1;
 }
 
@@ -183,24 +187,26 @@ async function promoteOnce(): Promise<void> {
     .all() as SessionRow[];
   const seen = new Set<string>();
   for (const row of rows) {
-    if (seen.has(row.repo_id)) continue;
+    const lane = `${row.repo_id}\0${row.workdir || ""}`;
+    if (seen.has(lane)) continue;
     if (!claimQueued(row)) {
-      seen.add(row.repo_id);
+      seen.add(lane);
       continue;
     }
     try {
       const prompt = fs.readFileSync(promptPath(row.id), "utf8");
       const repo = findRepo(row.repo_id);
+      const place = placeForRow(repo, row.workdir || "");
       await launch(repo, row.id, row.branch, row.agent_cli, row.model, false, prompt, {
         id: row.agent_session_id,
         reattach: false,
-      });
+      }, place.dir);
       const started = db()
         .prepare(
           "UPDATE agent_sessions SET queued = 0, state = 'working', error_message = NULL, updated_at = ? WHERE id = ? AND queued = 2 AND state = 'waiting'",
         )
         .run(new Date().toISOString(), row.id);
-      if (started.changes === 1) seen.add(row.repo_id);
+      if (started.changes === 1) seen.add(lane);
       else if (await tmuxHas(row.tmux_name)) await tmuxKill(row.tmux_name);
     } catch (err) {
       const message = err instanceof Error ? err.message : "failed to start session";
@@ -250,7 +256,8 @@ async function launch(
   model: string,
   withPlan: boolean,
   userPrompt = "",
-  resume?: { id: string; reattach: boolean },
+  resume: { id: string; reattach: boolean } | undefined,
+  repoDir: string,
 ): Promise<void> {
   const prompt = withPlan ? planPrompt(repo) : userPrompt.trim();
   const dir = path.join(config().dataDir, "sessions", id);
@@ -286,7 +293,7 @@ async function launch(
   const argLine = command.args.map(shellQuote).join(" ");
   const body = `#!/bin/bash
 set -euo pipefail
-REPO_DIR=${shellQuote(repo.local_path)}
+REPO_DIR=${shellQuote(repoDir)}
 SESSION_ENV=${shellQuote(envFile)}
 GIT_BRANCH=${shellQuote(branch)}
 AGENT_BIN=${shellQuote(command.bin)}
@@ -306,7 +313,7 @@ fi
 exec "$AGENT_BIN" ${argLine}
 `;
   fs.writeFileSync(script, body, { mode: 0o700 });
-  await tmuxNew(id, repo.local_path, script);
+  await tmuxNew(id, repoDir, script);
   if (resume?.reattach || command.promptInArgs || !prompt) return;
   fs.writeFileSync(path.join(dir, "prompt.txt"), prompt, { mode: 0o600 });
   const timer = setTimeout(() => {
@@ -317,26 +324,19 @@ exec "$AGENT_BIN" ${argLine}
   timer.unref?.();
 }
 
-async function defaultBranch(dir: string): Promise<string> {
-  const symbolic = await run("git", ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"], {
-    cwd: dir,
-    timeoutMs: 15_000,
-  });
-  const fromOrigin = symbolic.stdout.trim().replace(/^origin\//, "");
-  if (symbolic.code === 0 && validBranch(fromOrigin)) return fromOrigin;
-  for (const name of ["main", "master"]) {
-    const remote = await run("git", ["show-ref", "--verify", "--quiet", `refs/remotes/origin/${name}`], {
-      cwd: dir,
-      timeoutMs: 15_000,
-    });
-    if (remote.code === 0) return name;
-    const local = await run("git", ["show-ref", "--verify", "--quiet", `refs/heads/${name}`], {
-      cwd: dir,
-      timeoutMs: 15_000,
-    });
-    if (local.code === 0) return name;
+function repoPlace(repo: RepoRow, workdir: string | null | undefined): { relative: string; dir: string } {
+  try {
+    const relative = cleanRelative(workdir || "");
+    return { relative, dir: nestedGitDir(repo.local_path, relative) };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Invalid sub-repository path";
+    throw new HttpError(message === "Sub-repository not found" ? 404 : 400, message);
   }
-  return "master";
+}
+
+function placeForRow(repo: RepoRow, workdir: string): { relative: string; dir: string } {
+  if (!workdir) return { relative: "", dir: repo.local_path };
+  return { relative: workdir, dir: path.join(repo.local_path, workdir) };
 }
 
 function planPrompt(repo: RepoRow): string {
@@ -352,10 +352,10 @@ function planPrompt(repo: RepoRow): string {
   );
 }
 
-async function suspendOthers(repoId: string, exceptId?: string): Promise<string[]> {
+async function suspendOthers(repoId: string, workdir: string, exceptId?: string): Promise<string[]> {
   const rows = db()
-    .prepare("SELECT * FROM agent_sessions WHERE repo_id = ? AND state = 'working'")
-    .all(repoId) as SessionRow[];
+    .prepare("SELECT * FROM agent_sessions WHERE repo_id = ? AND workdir = ? AND state = 'working'")
+    .all(repoId, workdir) as SessionRow[];
   const suspended: string[] = [];
   for (const row of rows) {
     if (row.id === exceptId) continue;
@@ -412,16 +412,17 @@ export async function attachSession(id: string): Promise<ReturnType<typeof publi
     }
     await tmuxKill(row.tmux_name);
   }
+  const place = placeForRow(repo, row.workdir || "");
   const other = db()
-    .prepare("SELECT id FROM agent_sessions WHERE repo_id = ? AND state = 'working' AND id != ?")
-    .get(repo.id, row.id);
+    .prepare("SELECT id FROM agent_sessions WHERE repo_id = ? AND workdir = ? AND state = 'working' AND id != ?")
+    .get(repo.id, place.relative, row.id);
   if (other) throw new HttpError(409, "An agent is still working on this repo.");
-  const branch = validBranch(row.branch) ? row.branch : await defaultBranch(repo.local_path);
+  const branch = validBranch(row.branch) ? row.branch : await defaultBranchName(place.dir);
   const stored = row.agent_session_id;
   const agentId = stored || newAgentSessionId(row.agent_cli);
   if (!stored) db().prepare("UPDATE agent_sessions SET agent_session_id = ? WHERE id = ?").run(agentId, row.id);
   if (branch !== row.branch) db().prepare("UPDATE agent_sessions SET branch = ? WHERE id = ?").run(branch, row.id);
-  await launch(repo, row.id, branch, row.agent_cli, row.model, false, "", { id: agentId, reattach: Boolean(stored) });
+  await launch(repo, row.id, branch, row.agent_cli, row.model, false, "", { id: agentId, reattach: Boolean(stored) }, place.dir);
   setState(row.id, "waiting", "");
   return publicSession(requireSession(id));
 }
@@ -430,7 +431,7 @@ export async function resumeSession(id: string): Promise<ReturnType<typeof publi
   const row = requireSession(id);
   const repo = findRepo(row.repo_id);
   db().prepare("UPDATE agent_sessions SET queued = 0 WHERE id = ?").run(row.id);
-  const suspended = await suspendOthers(repo.id, row.id);
+  const suspended = await suspendOthers(repo.id, row.workdir || "", row.id);
   const session = await attachSession(id);
   return { ...session, suspended };
 }
@@ -465,17 +466,19 @@ export function publicSession(row: SessionRow) {
   const repo = db().prepare("SELECT slug, prod_url, dev_url, local_path FROM repos WHERE id = ?").get(row.repo_id) as
     | { slug: string; prod_url: string; dev_url: string | null; local_path: string }
     | undefined;
+  const workdir = row.workdir || "";
   return {
     session_id: row.id,
     repo: repo?.slug || "",
     repo_id: row.repo_id,
+    workdir,
     branch: row.branch,
     agent_cli: row.agent_cli,
     model: row.model,
     state: row.state,
     title: row.title || "",
     tmux_name: row.tmux_name,
-    local_path: repo?.local_path || "",
+    local_path: repo ? (workdir ? path.join(repo.local_path, workdir) : repo.local_path) : "",
     last_agent_message: row.last_agent_message,
     error_message: row.error_message,
     queued: Boolean(row.queued),
@@ -643,8 +646,9 @@ async function refreshTitle(row: SessionRow): Promise<void> {
   if (tick % 3 !== 1) return;
   try {
     const repo = findRepo(row.repo_id);
+    const place = placeForRow(repo, row.workdir || "");
     const next = row.agent_cli === "opencode"
-      ? await openCodeTitle(repo.local_path, row.agent_session_id)
+      ? await openCodeTitle(place.dir, row.agent_session_id)
       : grokTitle(row.agent_session_id);
     const clean = (next || "").trim().slice(0, 120);
     if (!clean || clean === row.title) return;

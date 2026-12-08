@@ -5,7 +5,7 @@ import { parseRepo, validHttpUrl } from "./classify.js";
 import { config } from "./context.js";
 import { db } from "./db.js";
 import { HttpError } from "./errors.js";
-import { inspectGit, type GitStatus } from "./git.js";
+import { cleanRelative, inspectGit, listNestedGitRepos, nestedGitDir, syncDefaultBranch, type GitStatus } from "./git.js";
 import { run } from "./proc.js";
 
 export interface RepoRow {
@@ -30,7 +30,34 @@ interface SessionSummary {
   state: string;
   title: string;
   queued: number;
+  workdir: string;
   updated_at: string;
+}
+
+const nestedCache = new Map<string, { at: number; paths: string[] }>();
+
+function discoveredNested(localPath: string): string[] {
+  const now = Date.now();
+  const hit = nestedCache.get(localPath);
+  if (hit && now - hit.at < 10_000) return hit.paths;
+  let paths: string[] = [];
+  try {
+    if (fs.existsSync(localPath)) paths = listNestedGitRepos(localPath);
+  } catch {
+    paths = [];
+  }
+  nestedCache.set(localPath, { at: now, paths });
+  return paths;
+}
+
+function workdirDir(root: string, workdir: string): { relative: string; dir: string } {
+  try {
+    const relative = cleanRelative(workdir);
+    return { relative, dir: nestedGitDir(root, relative) };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Invalid sub-repository path";
+    throw new HttpError(message === "Sub-repository not found" ? 404 : 400, message);
+  }
 }
 
 let pumping = false;
@@ -168,11 +195,13 @@ export function repoInfo(key: string): ReturnType<typeof publicRepo> {
   return publicRepo(findRepo(key));
 }
 
-export async function repoStatus(key: string): Promise<{ repo: string } & GitStatus> {
+export async function repoStatus(key: string, workdir = ""): Promise<{ repo: string; path: string } & GitStatus> {
   const row = findRepo(key);
+  const place = workdir.trim() ? workdirDir(row.local_path, workdir) : { relative: "", dir: row.local_path };
   if (row.clone_status === "error") {
     return {
       repo: row.slug,
+      path: place.relative,
       status: "error",
       branch: null,
       uncommitted_files: 0,
@@ -183,6 +212,7 @@ export async function repoStatus(key: string): Promise<{ repo: string } & GitSta
   if (row.clone_status !== "ready") {
     return {
       repo: row.slug,
+      path: place.relative,
       status: "error",
       branch: null,
       uncommitted_files: 0,
@@ -190,18 +220,67 @@ export async function repoStatus(key: string): Promise<{ repo: string } & GitSta
       error_message: `Clone status is ${row.clone_status}`,
     };
   }
-  const git = await inspectGit(row.local_path);
-  return { repo: row.slug, ...git };
+  const git = await inspectGit(place.dir);
+  return { repo: row.slug, path: place.relative, ...git };
+}
+
+export async function syncRepo(key: string, workdir = ""): Promise<{
+  repo: string;
+  path: string;
+  branch: string;
+  stashed: boolean;
+  summary: string;
+}> {
+  const row = findRepo(key);
+  if (row.clone_status !== "ready") throw new HttpError(409, `Repository is not ready (${row.clone_status})`);
+  const place = workdir.trim() ? workdirDir(row.local_path, workdir) : { relative: "", dir: row.local_path };
+  const busy = db()
+    .prepare(
+      `SELECT id FROM agent_sessions
+       WHERE repo_id = ? AND workdir = ? AND (state = 'working' OR (state = 'waiting' AND queued != 1))
+       LIMIT 1`,
+    )
+    .get(row.id, place.relative) as { id: string } | undefined;
+  if (busy) {
+    throw new HttpError(409, "An agent is using this repository. Suspend or archive it before syncing.");
+  }
+  try {
+    const result = await syncDefaultBranch(place.dir);
+    return { repo: row.slug, path: place.relative, ...result };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Sync failed";
+    throw new HttpError(500, message);
+  }
+}
+
+function sessionBucket(sessions: SessionSummary[], workdir: string) {
+  const mine = sessions.filter((session) => (session.workdir || "") === workdir);
+  const active = mine.find((session) => session.state === "working") || null;
+  return {
+    sessions: mine.filter((session) => session.state !== "archived"),
+    archived_sessions: mine.filter((session) => session.state === "archived"),
+    active_session_id: active?.session_id || null,
+    locked: Boolean(active),
+  };
 }
 
 export function publicRepo(row: RepoRow) {
   const sessions = db()
     .prepare(
-      `SELECT id AS session_id, branch, agent_cli, model, state, title, queued, updated_at
+      `SELECT id AS session_id, branch, agent_cli, model, state, title, queued, workdir, updated_at
        FROM agent_sessions WHERE repo_id = ? ORDER BY created_at DESC`,
     )
     .all(row.id) as SessionSummary[];
-  const active = sessions.find((session) => session.state === "working") || null;
+  const root = sessionBucket(sessions, "");
+  const paths = new Set(row.clone_status === "ready" ? discoveredNested(row.local_path) : []);
+  for (const session of sessions) {
+    if (session.workdir) paths.add(session.workdir);
+  }
+  const children = [...paths].sort().map((rel) => ({
+    path: rel,
+    name: rel.split("/").pop() || rel,
+    ...sessionBucket(sessions, rel),
+  }));
   return {
     id: row.id,
     slug: row.slug,
@@ -209,10 +288,11 @@ export function publicRepo(row: RepoRow) {
     local_path: row.local_path,
     clone_status: row.clone_status,
     clone_error: row.clone_error,
-    active_session_id: active?.session_id || null,
-    locked: Boolean(active),
-    sessions: sessions.filter((session) => session.state !== "archived"),
-    archived_sessions: sessions.filter((session) => session.state === "archived"),
+    active_session_id: root.active_session_id,
+    locked: root.locked,
+    sessions: root.sessions,
+    archived_sessions: root.archived_sessions,
+    children,
     created_at: row.created_at,
     updated_at: row.updated_at,
   };
