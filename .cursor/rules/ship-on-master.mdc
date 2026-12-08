@@ -7,15 +7,37 @@ alwaysApply: true
 
 Cloud agent deploys to Artaban. That is the only deploy target.
 
-- Host: `gik@192.168.68.61`
-- The machine that can reach that host is `192.168.68.62`. This cloud VM is `172.30.0.2` and has no route to `192.168.68.0/24`, so `scripts/deploy.sh` has to run on `192.168.68.62`.
+- Host: `gik@192.168.68.61`, hostname `artaban-4`
 - App: `/opt/cloud-agent`
-- Service: `cloud-agent` on port 4000
-- Public site: `https://magi.marcopaolantonio.com/` is Artaban's cloud-agent behind nginx. It is not a separate host.
+- Service: `cloud-agent` on port 4000, user `gik`
+- Public site: `https://magi.marcopaolantonio.com/` is that process behind nginx. It is not a separate host.
+- Runtime data is `DATA_DIR=/var/lib/cloud-agent` (`cloud-agent.db`, `sessions/`, `repos/`). The git checkout lives inside that data directory. Never delete or rsync `/var/lib/cloud-agent`. Deploy only `/opt/cloud-agent`.
+- Secrets stay in `/etc/cloud-agent.env`. Do not copy that file and do not print it.
+- `/opt/cloud-agent` is not a git checkout. `deploy/Caddyfile` exists only there. Leave it in place.
 
 Do not create a branch. Do not open a pull request.
 
 1. Commit on `master`.
 2. Push `master` as soon as the change works.
-3. Run `scripts/deploy.sh`. That SSHes to Artaban, fast-forwards `/opt/cloud-agent` to `origin/master`, and restarts `cloud-agent`.
-4. The change is shipped when `https://magi.marcopaolantonio.com/` serves it. The repo mockup is not that page.
+3. Deploy from the machine you are actually on.
+
+## Deploy when this session is already on Artaban
+
+Check with `hostname` and `ip -4 addr`. Artaban's address is `192.168.68.61`.
+
+Run `scripts/deploy-local.sh` from this repo. That script:
+
+1. Copies this checkout onto `/opt/cloud-agent`, skipping `node_modules`, `dist`, `data`, `.env`, `.git`, and `deploy/Caddyfile`.
+2. Runs `npm ci --include=dev`, `npm run build`, and `npm prune --omit=dev`. `tsc` is a devDependency, so pruning before the build leaves the service with no compiler.
+3. Sends SIGTERM to the current `cloud-agent` main pid. The unit's `Restart=` brings the new `dist/index.js` back. `systemctl restart` fails here with "interactive authentication has not been enabled". `sudo` fails in an agent session because no-new-privileges is set.
+4. Waits until port 4000 answers `/health`.
+
+Do not run `scripts/deploy.sh` on Artaban. It SSHes to `gik@192.168.68.61` port 22, and that connection times out from the host itself.
+
+The page is shipped when `https://magi.marcopaolantonio.com/` serves the change. Confirm a new main pid as well. `GET /` reads `public/index.html` from disk on every request, so a new page can show up before the process restarts. Server changes are live only after the new pid is up.
+
+Keep `web/index.html` and `public/index.html` the same. The process serves `public/index.html`. `scripts/install-ui.mjs` does not copy one over the other unless the page still contains `id="prod-link"`.
+
+## Deploy from another machine
+
+`scripts/deploy.sh` is for a different computer that can open SSH port 22 to `192.168.68.61`. It fast-forwards `/opt/cloud-agent` when that directory is a git checkout, otherwise it copies the tree over SSH, then builds and runs `sudo systemctl restart cloud-agent`. A session that cannot open that SSH port cannot use this script. Deploy from Artaban with `scripts/deploy-local.sh` instead.
