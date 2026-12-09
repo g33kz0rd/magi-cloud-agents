@@ -230,7 +230,7 @@
   <script>
     const TEST_PROMPT = "test123";
     const state = { email: "", repos: [], models: [], providers: null, host: null, activeId: localStorage.getItem("ca-session") || "", cli: "cursor-cli", config: null };
-    let term = null, fit = null, ws = null, connectedId = "";
+    let term = null, fit = null, ws = null, connectedId = "", booted = false;
     const syncing = new Set();
     function loadCollapsed() {
       try {
@@ -243,6 +243,91 @@
     const collapsedTrees = loadCollapsed();
     function treeKey(slug, path) {
       return path ? `${slug}\t${path}` : slug;
+    }
+    function pathSegment(value) {
+      return /^[A-Za-z0-9_.-]+$/.test(value) && value !== "." && value !== ".." && !value.includes("..");
+    }
+    function parseRoute(pathname = location.pathname) {
+      const path = String(pathname || "/").split("?")[0].replace(/\/+$/, "") || "/";
+      const parts = path.split("/").filter(Boolean);
+      if (parts.length !== 2 && parts.length !== 3) return null;
+      let owner = "";
+      let name = "";
+      let sessionId = "";
+      try {
+        owner = decodeURIComponent(parts[0]);
+        name = decodeURIComponent(parts[1]);
+        if (parts.length === 3) sessionId = decodeURIComponent(parts[2]);
+      } catch {
+        return null;
+      }
+      if (["api", "auth", "health", "version", "mcp", ".well-known"].includes(owner.toLowerCase())) return null;
+      if (!pathSegment(owner) || !pathSegment(name)) return null;
+      if (parts.length === 3 && !/^sess_[A-Za-z0-9]+$/.test(sessionId)) return null;
+      return { slug: `${owner}/${name}`, sessionId };
+    }
+    function routePath(slug, sessionId) {
+      const parts = String(slug || "").split("/");
+      if (parts.length !== 2 || !parts[0] || !parts[1]) return "/";
+      let path = `/${encodeURIComponent(parts[0])}/${encodeURIComponent(parts[1])}`;
+      if (sessionId) path += `/${encodeURIComponent(sessionId)}`;
+      return path;
+    }
+    function writeRoute(slug, sessionId, replace) {
+      const path = routePath(slug, sessionId);
+      if (location.pathname !== path || location.search) {
+        history[replace ? "replaceState" : "pushState"]({ slug: slug || "", sessionId: sessionId || "" }, "", path);
+      }
+      const current = sessionId ? active() : null;
+      document.title = current ? `${sessionName(current)} · Cloud Agent` : slug ? `${slug} · Cloud Agent` : "Cloud Agent";
+    }
+    function findSessionRecord(id) {
+      for (const repo of state.repos) {
+        const nodes = [
+          { path: "", sessions: repo.sessions || [], archived: repo.archived_sessions || [] },
+          ...(repo.children || []).map((child) => ({
+            path: child.path || "",
+            sessions: child.sessions || [],
+            archived: child.archived_sessions || [],
+          })),
+        ];
+        for (const node of nodes) {
+          const live = node.sessions.find((session) => session.session_id === id);
+          if (live) return { session: live, slug: repo.slug, workdir: node.path, archived: false };
+          const archived = node.archived.find((session) => session.session_id === id);
+          if (archived) return { session: archived, slug: repo.slug, workdir: node.path, archived: true };
+        }
+      }
+      return null;
+    }
+    function revealTree(slug, workdir) {
+      const paths = [""];
+      if (workdir) {
+        let acc = "";
+        for (const part of String(workdir).split("/").filter(Boolean)) {
+          acc = acc ? `${acc}/${part}` : part;
+          paths.push(acc);
+        }
+      }
+      let changed = false;
+      for (const item of paths) {
+        if (collapsedTrees.delete(treeKey(slug, item))) changed = true;
+      }
+      if (changed) localStorage.setItem("ca-collapsed", JSON.stringify([...collapsedTrees]));
+    }
+    function scrollToSession(id) {
+      document.querySelector(`[data-session="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest" });
+    }
+    function detachView() {
+      state.activeId = "";
+      connectedId = "";
+      if (ws) { ws.close(); ws = null; }
+      if (term) term.reset();
+      const badge = document.getElementById("pty-badge");
+      if (badge) badge.textContent = "disconnected";
+    }
+    function hideModal(id) {
+      document.getElementById(id)?.classList.add("hidden");
     }
 
     function esc(value) {
@@ -280,12 +365,75 @@
       const title = String(session.title || "").trim();
       return title || session.branch || "New session";
     }
-    async function selectSession(id) {
+    async function selectSession(id, options = {}) {
+      const known = findSessionRecord(id);
+      if (known) revealTree(known.slug, known.workdir);
       state.activeId = id;
       localStorage.setItem("ca-session", id);
       connectedId = "";
       if (ws) { ws.close(); ws = null; }
       await refresh();
+      const current = active();
+      if (current && options.route !== false) writeRoute(current.repo.slug, current.session_id, options.replace === true);
+      scrollToSession(id);
+    }
+    async function followRoute(options = {}) {
+      const route = parseRoute();
+      if (!route) {
+        if (options.history) {
+          detachView();
+          hideModal("repo-info-modal");
+          hideModal("archive-modal");
+          renderSidebar();
+          renderHeader();
+          writeRoute("", "", true);
+          return;
+        }
+        const current = active();
+        if (current) writeRoute(current.repo.slug, current.session_id, true);
+        return;
+      }
+      if (route.sessionId) {
+        const found = findSessionRecord(route.sessionId);
+        if (found && !found.archived) {
+          hideModal("repo-info-modal");
+          hideModal("archive-modal");
+          revealTree(found.slug, found.workdir);
+          if (state.activeId !== found.session.session_id || !active()) {
+            await selectSession(found.session.session_id, { route: false });
+          } else {
+            renderSidebar();
+            renderHeader();
+            scrollToSession(found.session.session_id);
+          }
+          writeRoute(found.slug, found.session.session_id, true);
+          return;
+        }
+        if (found?.archived) {
+          hideModal("repo-info-modal");
+          detachView();
+          revealTree(found.slug, found.workdir);
+          renderSidebar();
+          renderHeader();
+          writeRoute(found.slug, found.session.session_id, true);
+          openArchiveModal(found.slug, found.workdir);
+          toast("That session is archived. Reopen it to attach the terminal.");
+          return;
+        }
+        toast("Session not found.", { sticky: true });
+        if (!state.repos.some((item) => item.slug === route.slug)) return;
+      } else if (!state.repos.some((item) => item.slug === route.slug)) {
+        toast(`Repository not found: ${route.slug}`, { sticky: true });
+        return;
+      }
+      hideModal("archive-modal");
+      detachView();
+      revealTree(route.slug, "");
+      renderSidebar();
+      renderHeader();
+      writeRoute(route.slug, "", true);
+      document.querySelector(`[data-repo-info="${CSS.escape(route.slug)}"]`)?.scrollIntoView({ block: "nearest" });
+      await openRepoInfo(route.slug, "");
     }
     function sessions() {
       return state.repos.flatMap((repo) => {
@@ -555,6 +703,16 @@
         const el = document.getElementById("login-error");
         el.textContent = params.get("login_error");
         el.classList.remove("hidden");
+        sessionStorage.removeItem("ca-next");
+      } else {
+        const next = sessionStorage.getItem("ca-next") || "";
+        if (next) {
+          sessionStorage.removeItem("ca-next");
+          if (next !== location.pathname && parseRoute(next)) {
+            location.replace(next);
+            return;
+          }
+        }
       }
       state.config = await api("/api/auth/config");
       document.getElementById("allowed-email").textContent = state.config.allowed_email;
@@ -573,10 +731,20 @@
         showApp(true);
         const configured = ["mantle", "claude", "grok"].filter((key) => state.providers[key].configured).length;
         document.getElementById("provider-badge").textContent = `${configured}/3`;
+        const route = parseRoute();
+        if (route?.sessionId) state.activeId = route.sessionId;
+        else if (route) state.activeId = "";
         await refresh();
         setInterval(() => { refresh().catch((err) => toast(err.message, { sticky: true })); }, 4000);
+        booted = true;
       } catch {
         showApp(false);
+        return;
+      }
+      try {
+        await followRoute();
+      } catch (err) {
+        toast(err.message, { sticky: true });
       }
     }
     document.getElementById("lan-login-form").addEventListener("submit", async (event) => {
@@ -589,7 +757,7 @@
             password: document.getElementById("lan-password").value,
           },
         });
-        location.href = "/";
+        location.href = location.pathname;
       } catch (err) {
         const el = document.getElementById("login-error");
         el.textContent = err.message;
@@ -597,6 +765,14 @@
       }
     });
     document.getElementById("logout").addEventListener("click", async () => { await api("/auth/logout", { method: "POST", body: {} }); location.href = "/"; });
+    document.getElementById("google-login").addEventListener("click", () => {
+      if (parseRoute()) sessionStorage.setItem("ca-next", location.pathname);
+      else sessionStorage.removeItem("ca-next");
+    });
+    window.addEventListener("popstate", () => {
+      if (!booted) return;
+      followRoute({ history: true }).catch((err) => toast(err.message, { sticky: true }));
+    });
     document.getElementById("sidebar-tree").addEventListener("click", async (event) => {
       const toggle = event.target.closest("[data-toggle-tree]");
       if (toggle) {
@@ -615,11 +791,13 @@
       const archive = event.target.closest("[data-archive]");
       if (archive) {
         try {
+          const wasActive = state.activeId === archive.dataset.archive;
+          const slug = findSessionRecord(archive.dataset.archive)?.slug || "";
           await api(`/api/sessions/${encodeURIComponent(archive.dataset.archive)}/archive`, { method: "POST", body: {} });
-          if (state.activeId === archive.dataset.archive) {
-            state.activeId = "";
+          if (wasActive) {
             localStorage.removeItem("ca-session");
-            if (ws) ws.close();
+            detachView();
+            writeRoute(slug, "", true);
           }
           toast("Session archived.");
           await refresh();
@@ -641,9 +819,10 @@
       if (!current) return;
       try {
         await api(`/api/sessions/${encodeURIComponent(current.session_id)}/archive`, { method: "POST", body: {} });
-        state.activeId = "";
+        const slug = current.repo.slug;
         localStorage.removeItem("ca-session");
-        if (ws) ws.close();
+        detachView();
+        writeRoute(slug, "", true);
         toast("Session archived.");
         await refresh();
       } catch (err) { toast(err.message, { sticky: true }); }
@@ -923,7 +1102,8 @@
       const list = document.getElementById("archive-list");
       document.getElementById("archive-title").textContent = path ? `Archived · ${slug} / ${path}` : `Archived · ${slug}`;
       const rows = node?.archived_sessions || [];
-      list.innerHTML = rows.length ? rows.map((session) => `<div class="flex items-center gap-2 rounded-lg border border-surface-800 px-3 py-2">
+      const focus = parseRoute()?.sessionId || "";
+      list.innerHTML = rows.length ? rows.map((session) => `<div class="flex items-center gap-2 rounded-lg border ${session.session_id === focus ? "border-emerald-500/60 bg-emerald-500/5" : "border-surface-800"} px-3 py-2">
         <div class="min-w-0 flex-1">
           <div class="text-zinc-200 truncate">${esc(sessionName(session))}</div>
           <div class="text-[10px] font-mono text-zinc-500">${esc(session.agent_cli)} · ${esc(session.updated_at || "")}</div>

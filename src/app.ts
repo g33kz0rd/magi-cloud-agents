@@ -24,6 +24,7 @@ import { HttpError } from "./errors.js";
 import { hostInfo } from "./host.js";
 import { handleMcp } from "./mcp.js";
 import { modelsPublic, providerPublic, saveProviders } from "./providers.js";
+import { parseAppPath } from "./page-path.js";
 import { attachPty } from "./pty.js";
 import { githubRepos, listRepos, queueClone, repoInfo, repoStatus, syncRepo, updateRepoTargets } from "./repos.js";
 import { archiveSession, attachSession, changeModel, createSession, executePlan, resumeSession, sessionInfo, suspendSession } from "./sessions.js";
@@ -41,6 +42,10 @@ function appVersion(): string {
 
 function publicPath(url: string): string {
   return url.split("?")[0] || "/";
+}
+
+function sendIndex(reply: FastifyReply) {
+  return reply.type("text/html; charset=utf-8").header("cache-control", "no-store").send(fs.readFileSync(indexHtml));
 }
 
 function needsAuth(url: string): boolean {
@@ -98,9 +103,7 @@ export async function buildApp() {
   app.get("/health", async () => ({ ok: true, service: "cloud-agent" }));
   app.get("/version", async () => ({ ok: true, service: "cloud-agent", version: appVersion() }));
 
-  app.get("/", async (_request, reply) => {
-    return reply.type("text/html; charset=utf-8").header("cache-control", "no-store").send(fs.readFileSync(indexHtml));
-  });
+  app.get("/", async (_request, reply) => sendIndex(reply));
 
   app.get("/api/auth/config", async (request) => ({
     google: googleEnabled(),
@@ -368,6 +371,15 @@ export async function buildApp() {
           reply.raw.end(JSON.stringify({ error: "mcp request failed" }));
         }
       }
+    });
+  });
+
+  app.setNotFoundHandler((request, reply) => {
+    if (request.method === "GET" && parseAppPath(publicPath(request.url))) return sendIndex(reply);
+    return reply.code(404).send({
+      message: `Route ${request.method}:${request.url} not found`,
+      error: "Not Found",
+      statusCode: 404,
     });
   });
 
