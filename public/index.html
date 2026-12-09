@@ -846,6 +846,59 @@
       else if (state.openingId === id) finishOpening(id);
     }
     const APP_VERSION = "1.3.0";
+    let serverBoot = "";
+    let serverAway = false;
+    let reloading = false;
+    function noteServerAway() {
+      serverAway = true;
+      const badge = document.getElementById("pty-badge");
+      if (badge && badge.textContent !== "updating") badge.textContent = "reconnecting";
+    }
+    function reloadForNewServer() {
+      if (reloading) return;
+      reloading = true;
+      try {
+        const current = active();
+        if (current?.repo?.slug) writeRoute(current.repo.slug, current.session_id, true);
+      } catch {
+        /* The page is leaving. The URL already records the open session when it can. */
+      }
+      const badge = document.getElementById("pty-badge");
+      if (badge) badge.textContent = "updating";
+      location.reload();
+    }
+    async function watchServer() {
+      if (reloading) return;
+      let res;
+      try {
+        res = await fetch("/health", { cache: "no-store" });
+      } catch {
+        noteServerAway();
+        return;
+      }
+      if (!res.ok) {
+        noteServerAway();
+        return;
+      }
+      const data = await res.json().catch(() => null);
+      const boot = data && typeof data.boot === "string" ? data.boot : "";
+      if (!boot) return;
+      if (!serverBoot) {
+        serverBoot = boot;
+        serverAway = false;
+        return;
+      }
+      if (boot !== serverBoot) {
+        reloadForNewServer();
+        return;
+      }
+      const wasAway = serverAway;
+      serverAway = false;
+      if (!wasAway) return;
+      const badge = document.getElementById("pty-badge");
+      if (badge && badge.textContent === "reconnecting" && ws && ws.readyState === 1) badge.textContent = "tmux attached";
+    }
+    setInterval(() => { watchServer().catch(() => noteServerAway()); }, 2000);
     function paintVersion(version) {
       const login = document.getElementById("login-version");
       const side = document.getElementById("sidebar-version");
@@ -901,7 +954,12 @@
         if (route?.sessionId) state.activeId = route.sessionId;
         else if (route) state.activeId = "";
         await refresh();
-        setInterval(() => { refresh().catch((err) => toast(err.message, { sticky: true })); }, 4000);
+        setInterval(() => {
+          refresh().catch((err) => {
+            if (serverAway || err instanceof TypeError) return;
+            toast(err.message, { sticky: true });
+          });
+        }, 4000);
         booted = true;
       } catch {
         showApp(false);

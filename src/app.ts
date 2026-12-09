@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -31,6 +32,8 @@ import { archiveSession, attachSession, changeModel, createSession, executePlan,
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const indexHtml = path.join(root, "public", "index.html");
+/** Changes on every process start so an open page can tell a restart from a blip. */
+const processBoot = randomBytes(8).toString("hex");
 
 function appVersion(): string {
   try {
@@ -100,8 +103,14 @@ export async function buildApp() {
     if (!ok) return reply;
   });
 
-  app.get("/health", async () => ({ ok: true, service: "cloud-agent" }));
-  app.get("/version", async () => ({ ok: true, service: "cloud-agent", version: appVersion() }));
+  app.get("/health", async (_request, reply) => {
+    reply.header("cache-control", "no-store");
+    return { ok: true, service: "cloud-agent", boot: processBoot };
+  });
+  app.get("/version", async (_request, reply) => {
+    reply.header("cache-control", "no-store");
+    return { ok: true, service: "cloud-agent", version: appVersion(), boot: processBoot };
+  });
 
   app.get("/", async (_request, reply) => sendIndex(reply));
 
