@@ -121,12 +121,16 @@
       </div>
       <div class="flex-1 p-4 min-h-0">
         <div class="h-full bg-[#0c0c0e] border border-surface-800 rounded-xl overflow-hidden flex flex-col">
-          <div class="h-8 px-4 border-b border-surface-800 flex items-center justify-between text-[11px] font-mono text-zinc-500">
-            <span id="cwd-label" class="truncate">Select a session to attach its tmux pane</span>
-            <span id="pty-badge">disconnected</span>
+          <div class="h-8 px-4 border-b border-surface-800 flex items-center gap-3 text-[11px] font-mono text-zinc-500">
+            <span id="cwd-label" class="truncate min-w-0 flex-1">Select a session to attach its tmux pane</span>
+            <span class="hidden md:inline shrink-0 text-zinc-600">Ctrl+Shift+V paste · drop files</span>
+            <span id="pty-badge" class="shrink-0">disconnected</span>
           </div>
-          <div id="terminal-wrap" class="flex-1 min-h-0 relative flex flex-col">
+          <div id="terminal-wrap" title="Ctrl+Shift+C copies, Ctrl+Shift+V pastes, and dropped files are saved in the session" class="flex-1 min-h-0 relative flex flex-col">
             <div id="terminal" class="flex-1 min-h-0"></div>
+            <div id="drop-overlay" class="hidden absolute inset-0 z-20 flex items-center justify-center bg-emerald-500/10 border-2 border-dashed border-emerald-400/70 pointer-events-none">
+              <span id="drop-overlay-text" class="rounded-lg bg-surface-900/90 border border-emerald-500/40 px-4 py-2 text-sm text-emerald-200">Drop to send into this session</span>
+            </div>
             <div id="terminal-loading" role="status" aria-live="polite" aria-busy="false" class="hidden absolute inset-0 z-10 flex items-center justify-center bg-[#0c0c0e]/80">
               <div class="flex items-center gap-3 rounded-lg border border-surface-700 bg-surface-900 px-4 py-3 shadow-lg">
                 <span class="session-spinner lg" aria-hidden="true"></span>
@@ -728,6 +732,267 @@
       document.getElementById("opencode-stat").textContent = host.opencode || "missing";
       document.getElementById("cursor-stat").textContent = host.cursor_cli || host.grok || "missing";
     }
+    const CLIP_LIMIT = 1024 * 1024;
+    const DROP_LIMIT = 32 * 1024 * 1024;
+    const DROP_COUNT = 200;
+    function decodeClipboard(payload) {
+      const clean = String(payload || "").replace(/\s/g, "");
+      if (!clean || clean.length > CLIP_LIMIT * 2 || !/^[A-Za-z0-9+/]*={0,2}$/.test(clean)) throw new Error("bad clipboard");
+      const binary = atob(clean);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+      return new TextDecoder().decode(bytes);
+    }
+    async function writeClipboard(text) {
+      if (!text) return false;
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(text);
+          return true;
+        }
+      } catch { /* The page can still copy through a selected field. */ }
+      try {
+        const area = document.createElement("textarea");
+        area.value = text;
+        area.setAttribute("readonly", "");
+        area.style.position = "fixed";
+        area.style.left = "-9999px";
+        document.body.appendChild(area);
+        area.focus();
+        area.select();
+        const ok = document.execCommand("copy");
+        area.remove();
+        if (term) term.focus();
+        return ok;
+      } catch {
+        return false;
+      }
+    }
+    async function pasteClipboard(target) {
+      let text = "";
+      try {
+        text = await navigator.clipboard.readText();
+      } catch {
+        toast("Allow clipboard read to paste into this session");
+        return;
+      }
+      if (!text || !target) return;
+      if (text.length > CLIP_LIMIT) {
+        toast("Clipboard is larger than 1 MB");
+        return;
+      }
+      target.paste(text);
+    }
+    function handleOsc52(_target, data) {
+      const text = String(data || "");
+      const split = text.indexOf(";");
+      const payload = split === -1 ? "" : text.slice(split + 1);
+      if (!payload || payload === "?") return true;
+      try {
+        const decoded = decodeClipboard(payload);
+        if (decoded.length <= CLIP_LIMIT) writeClipboard(decoded);
+      } catch { /* Ignore a clipboard sequence the page cannot decode. */ }
+      return true;
+    }
+    function handleClipboardKey(target, event) {
+      if (event.type !== "keydown") return true;
+      const key = String(event.key || "").toLowerCase();
+      const command = event.ctrlKey || event.metaKey;
+      if (command && event.shiftKey && !event.altKey && key === "c") {
+        event.preventDefault();
+        if (target.hasSelection()) writeClipboard(target.getSelection());
+        return false;
+      }
+      if (command && event.shiftKey && !event.altKey && key === "v") {
+        event.preventDefault();
+        pasteClipboard(target);
+        return false;
+      }
+      if (command && !event.shiftKey && !event.altKey && key === "c" && target.hasSelection()) {
+        event.preventDefault();
+        writeClipboard(target.getSelection());
+        return false;
+      }
+      if (!command && event.shiftKey && !event.altKey && event.key === "Insert") {
+        event.preventDefault();
+        pasteClipboard(target);
+        return false;
+      }
+      return true;
+    }
+    function bindSessionClipboard(target) {
+      if (target.parser && target.parser.registerOscHandler) target.parser.registerOscHandler(52, (data) => handleOsc52(target, data));
+      target.attachCustomKeyEventHandler((event) => handleClipboardKey(target, event));
+      target.element.addEventListener("mouseup", () => {
+        if (target.hasSelection()) writeClipboard(target.getSelection());
+      });
+      target.element.addEventListener("contextmenu", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (target.hasSelection()) writeClipboard(target.getSelection());
+        else pasteClipboard(target);
+      }, true);
+      target.element.addEventListener("auxclick", (event) => {
+        if (event.button !== 1) return;
+        event.preventDefault();
+        event.stopPropagation();
+        pasteClipboard(target);
+      }, true);
+    }
+    function draggingFiles(event) {
+      const types = event.dataTransfer && event.dataTransfer.types;
+      return Boolean(types && [...types].includes("Files"));
+    }
+    function showDropOverlay(label) {
+      const overlay = document.getElementById("drop-overlay");
+      const text = document.getElementById("drop-overlay-text");
+      if (!overlay) return;
+      if (text && label) text.textContent = label;
+      overlay.classList.remove("hidden");
+    }
+    function hideDropOverlay() {
+      const overlay = document.getElementById("drop-overlay");
+      if (overlay) overlay.classList.add("hidden");
+    }
+    function entryFile(entry) {
+      return new Promise((resolve, reject) => entry.file(resolve, reject));
+    }
+    function entryChildren(entry) {
+      const reader = entry.createReader();
+      return new Promise((resolve, reject) => {
+        const all = [];
+        const read = () => reader.readEntries((batch) => {
+          if (!batch.length) resolve(all);
+          else { all.push(...batch); read(); }
+        }, reject);
+        read();
+      });
+    }
+    async function walkFileEntry(entry, prefix) {
+      const relative = prefix ? `${prefix}/${entry.name}` : entry.name;
+      if (entry.isFile) return [{ file: await entryFile(entry), relative }];
+      if (!entry.isDirectory) return [];
+      const children = await entryChildren(entry);
+      const out = [];
+      for (const child of children) out.push(...await walkFileEntry(child, relative));
+      return out;
+    }
+    async function collectDroppedFiles(transfer) {
+      const items = transfer.items ? [...transfer.items] : [];
+      const collected = [];
+      let sawEntry = false;
+      for (const item of items) {
+        if (item.kind !== "file") continue;
+        const entry = item.webkitGetAsEntry ? item.webkitGetAsEntry() : null;
+        if (!entry) continue;
+        sawEntry = true;
+        collected.push(...await walkFileEntry(entry, ""));
+      }
+      if (!sawEntry) {
+        for (const file of transfer.files || []) collected.push({ file, relative: file.name });
+      }
+      return collected;
+    }
+    async function uploadSessionFile(id, file, relative) {
+      const res = await fetch(`/api/sessions/${encodeURIComponent(id)}/files?name=${encodeURIComponent(relative)}`, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "content-type": "application/octet-stream" },
+        body: file,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Could not send that file");
+      return data;
+    }
+    async function sendDroppedFiles(id, dropped) {
+      const batch = dropped.slice(0, DROP_COUNT);
+      if (dropped.length > DROP_COUNT) toast("Sending the first 200 files");
+      const saved = [];
+      let skipped = 0;
+      for (const item of batch) {
+        if (item.file.size > DROP_LIMIT) {
+          skipped += 1;
+          continue;
+        }
+        showDropOverlay(batch.length === 1 ? `Sending ${item.relative}…` : `Sending ${saved.length + 1} of ${batch.length}…`);
+        try {
+          const data = await uploadSessionFile(id, item.file, item.relative);
+          saved.push(data.name || item.relative);
+        } catch (err) {
+          hideDropOverlay();
+          toast(saved.length ? `${err.message} Saved ${saved.length} before it stopped.` : err.message);
+          return;
+        }
+      }
+      hideDropOverlay();
+      if (!saved.length) {
+        toast("Files must be 32 MB or smaller");
+        return;
+      }
+      const label = saved.length === 1 ? saved[0] : `${saved.length} files`;
+      toast(`Saved ${label} in this session${skipped ? ` (${skipped} too large)` : ""}`);
+    }
+    async function receiveDrop(event) {
+      const id = state.activeId || state.openingId;
+      if (!id) {
+        toast("Select a session first");
+        return;
+      }
+      const current = sessions().find((session) => session.session_id === id);
+      if (current && current.state === "archived") {
+        toast("That session is archived");
+        return;
+      }
+      let dropped = [];
+      try {
+        dropped = await collectDroppedFiles(event.dataTransfer);
+      } catch {
+        toast("Could not read the dropped files");
+        return;
+      }
+      if (dropped.length) {
+        await sendDroppedFiles(id, dropped);
+        return;
+      }
+      const text = event.dataTransfer ? event.dataTransfer.getData("text/plain") : "";
+      if (text && term) {
+        if (text.length > CLIP_LIMIT) toast("That drop is larger than 1 MB");
+        else term.paste(text);
+      }
+    }
+    function bindSessionDrop() {
+      const wrap = document.getElementById("terminal-wrap");
+      if (!wrap || wrap.dataset.dropBound) return;
+      wrap.dataset.dropBound = "1";
+      window.addEventListener("dragover", (event) => {
+        event.preventDefault();
+      });
+      window.addEventListener("drop", (event) => {
+        event.preventDefault();
+        if (wrap.contains(event.target)) return;
+        hideDropOverlay();
+        if (draggingFiles(event)) toast("Drop files on the session terminal");
+      });
+      wrap.addEventListener("dragenter", (event) => {
+        event.preventDefault();
+        if (wrap.contains(event.relatedTarget)) return;
+        if (draggingFiles(event)) showDropOverlay("Drop to send into this session");
+      });
+      wrap.addEventListener("dragover", (event) => {
+        event.preventDefault();
+        if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+      });
+      wrap.addEventListener("dragleave", (event) => {
+        if (wrap.contains(event.relatedTarget)) return;
+        hideDropOverlay();
+      });
+      wrap.addEventListener("drop", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        hideDropOverlay();
+        receiveDrop(event);
+      });
+    }
     function ensureTerm() {
       if (term || !window.Terminal) return;
       term = new Terminal({ cursorBlink: true, fontFamily: "JetBrains Mono, monospace", fontSize: 13, theme: { background: "#0c0c0e", foreground: "#e4e4e7" } });
@@ -735,6 +1000,7 @@
       term.loadAddon(fit);
       term.open(document.getElementById("terminal"));
       fit.fit();
+      bindSessionClipboard(term);
       term.onData((data) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "input", data })); });
       window.addEventListener("resize", () => { if (!fit) return; fit.fit(); sendResize(); });
     }
@@ -784,6 +1050,7 @@
         document.getElementById("pty-badge").textContent = "tmux attached";
         fit.fit();
         sendResize();
+        term.focus();
       };
       socket.onmessage = (event) => term.write(event.data);
       socket.onclose = () => {
@@ -915,6 +1182,7 @@
       } catch {}
     }
     async function boot() {
+      bindSessionDrop();
       paintVersion(APP_VERSION);
       loadVersion();
       const params = new URLSearchParams(location.search);

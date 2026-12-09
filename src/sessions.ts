@@ -13,7 +13,8 @@ import { run } from "./proc.js";
 import { assertModelAllowed, defaultAgent, defaultModel, providerEnv, resolveCatalogModel } from "./providers.js";
 import { findRepo, type RepoRow } from "./repos.js";
 import { pendingPromptReady, sessionLost } from "./tmux-host.js";
-import { capturePane, isPaneStopped, paneState, sendKeys, shellQuote, signalPane, tmuxHas, tmuxHostUp, tmuxKill, tmuxNew, tmuxPersist } from "./tmux.js";
+import { capturePane, isPaneStopped, paneCwd, paneState, sendKeys, shellQuote, signalPane, tmuxHas, tmuxHostUp, tmuxKill, tmuxNew, tmuxPersist } from "./tmux.js";
+import { resolveUploadRoot } from "./uploads.js";
 
 export interface SessionRow {
   id: string;
@@ -514,6 +515,23 @@ export function requireSession(id: string): SessionRow {
   const row = db().prepare("SELECT * FROM agent_sessions WHERE id = ?").get(id) as SessionRow | undefined;
   if (!row) throw new HttpError(404, "Session not found");
   return row;
+}
+
+/** Directory that receives files dropped onto this session. */
+export async function sessionUploadRoot(id: string): Promise<string> {
+  const row = requireSession(id);
+  if (row.state === "archived") throw new HttpError(409, "That session is archived");
+  const session = publicSession(row);
+  if (!session.local_path || !fs.existsSync(session.local_path)) {
+    throw new HttpError(409, "That session has no directory");
+  }
+  let pane = "";
+  try {
+    if ((await tmuxHostUp()) && (await tmuxHas(row.tmux_name))) pane = await paneCwd(row.tmux_name);
+  } catch {
+    pane = "";
+  }
+  return resolveUploadRoot(session.local_path, pane);
 }
 
 export function publicSession(row: SessionRow) {

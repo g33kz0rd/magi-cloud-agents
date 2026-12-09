@@ -54,10 +54,17 @@ export async function tmuxNew(name: string, cwd: string, script: string): Promis
   await tmuxPersist(name);
 }
 
-/** Keep the pane after the agent exits, and keep the session after the last client leaves. */
+/** Keep the pane after the agent exits, and let the session reach the browser clipboard. */
 export async function tmuxPersist(name: string): Promise<void> {
   await tmux(["set-option", "-t", name, "remain-on-exit", "on"]);
   await tmux(["set-option", "-t", name, "destroy-unattached", "off"]);
+  await tmux(["set-option", "-t", name, "set-clipboard", "on"]);
+}
+
+export async function paneCwd(name: string): Promise<string> {
+  const result = await tmux(["display-message", "-p", "-t", name, "#{pane_current_path}"]);
+  if (result.code !== 0) return "";
+  return result.stdout.trim();
 }
 
 export async function capturePaneAnsi(name: string): Promise<string> {

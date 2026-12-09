@@ -28,7 +28,8 @@ import { modelsPublic, providerPublic, saveProviders } from "./providers.js";
 import { parseAppPath } from "./page-path.js";
 import { attachPty } from "./pty.js";
 import { githubRepos, listRepos, queueClone, repoInfo, repoStatus, syncRepo, updateRepoTargets } from "./repos.js";
-import { archiveSession, attachSession, changeModel, createSession, executePlan, resumeSession, sessionInfo, suspendSession } from "./sessions.js";
+import { archiveSession, attachSession, changeModel, createSession, executePlan, resumeSession, sessionInfo, sessionUploadRoot, suspendSession } from "./sessions.js";
+import { MAX_UPLOAD_BYTES, prepareUploadFile } from "./uploads.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const indexHtml = path.join(root, "public", "index.html");
@@ -94,6 +95,9 @@ function sendError(reply: FastifyReply, err: unknown, log: { error: (error: unkn
 
 export async function buildApp() {
   const app = Fastify({ logger: { level: "info" }, bodyLimit: 8 * 1024 * 1024, trustProxy: true });
+  app.addContentTypeParser("application/octet-stream", { parseAs: "buffer", bodyLimit: MAX_UPLOAD_BYTES }, (_request, body, done) => {
+    done(null, body);
+  });
   await app.register(cookie);
   await app.register(websocket);
 
@@ -333,6 +337,25 @@ export async function buildApp() {
 
   app.get("/api/sessions/:id/pty", { websocket: true }, (socket, request) => {
     attachPty(socket, request);
+  });
+
+  app.post("/api/sessions/:id/files", { bodyLimit: MAX_UPLOAD_BYTES }, async (request, reply) => {
+    try {
+      const id = (request.params as { id: string }).id;
+      const query = request.query as { name?: string };
+      const name = typeof query.name === "string" ? query.name : "";
+      if (!name.trim()) throw new HttpError(400, "File name is required");
+      const bytes = Buffer.isBuffer(request.body) ? request.body : Buffer.alloc(0);
+      if (bytes.length > MAX_UPLOAD_BYTES) throw new HttpError(413, "File is larger than 32 MB");
+      const root = await sessionUploadRoot(id);
+      const dest = prepareUploadFile(root, name, (candidate) => fs.existsSync(candidate));
+      if (!dest) throw new HttpError(400, "Invalid file name");
+      fs.writeFileSync(dest, bytes, { mode: 0o644 });
+      const saved = path.relative(fs.realpathSync(root), dest).split(path.sep).join("/");
+      return { ok: true, path: dest, name: saved };
+    } catch (err) {
+      sendError(reply, err, request.log);
+    }
   });
 
   app.get("/.well-known/oauth-protected-resource", async () => ({
