@@ -24,6 +24,21 @@
     ::-webkit-scrollbar { width: 6px; height: 6px; }
     ::-webkit-scrollbar-thumb { background: #2e2e36; border-radius: 3px; }
     #terminal .xterm { height: 100%; padding: 8px; }
+    .session-spinner {
+      width: 0.5rem;
+      height: 0.5rem;
+      border: 1.5px solid #52525b;
+      border-top-color: #34d399;
+      border-radius: 9999px;
+      display: inline-block;
+      flex-shrink: 0;
+      animation: session-spin 0.65s linear infinite;
+    }
+    .session-spinner.lg { width: 1rem; height: 1rem; border-width: 2px; }
+    @keyframes session-spin { to { transform: rotate(360deg); } }
+    @media (prefers-reduced-motion: reduce) {
+      .session-spinner { animation: none; }
+    }
   </style>
 </head>
 <body class="bg-surface-950 text-zinc-200 font-sans antialiased h-screen overflow-hidden">
@@ -110,7 +125,15 @@
             <span id="cwd-label" class="truncate">Select a session to attach its tmux pane</span>
             <span id="pty-badge">disconnected</span>
           </div>
-          <div id="terminal" class="flex-1 min-h-0"></div>
+          <div id="terminal-wrap" class="flex-1 min-h-0 relative flex flex-col">
+            <div id="terminal" class="flex-1 min-h-0"></div>
+            <div id="terminal-loading" role="status" aria-live="polite" aria-busy="false" class="hidden absolute inset-0 z-10 flex items-center justify-center bg-[#0c0c0e]/80">
+              <div class="flex items-center gap-3 rounded-lg border border-surface-700 bg-surface-900 px-4 py-3 shadow-lg">
+                <span class="session-spinner lg" aria-hidden="true"></span>
+                <span id="terminal-loading-label" class="text-sm text-zinc-100">Opening session…</span>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </main>
@@ -229,8 +252,8 @@
   <script src="https://cdn.jsdelivr.net/npm/xterm-addon-fit@0.8.0/lib/xterm-addon-fit.min.js"></script>
   <script>
     const TEST_PROMPT = "test123";
-    const state = { email: "", repos: [], models: [], providers: null, host: null, activeId: localStorage.getItem("ca-session") || "", cli: "cursor-cli", config: null };
-    let term = null, fit = null, ws = null, connectedId = "", booted = false;
+    const state = { email: "", repos: [], models: [], providers: null, host: null, activeId: localStorage.getItem("ca-session") || "", openingId: "", openingPhase: "", cli: "cursor-cli", config: null };
+    let term = null, fit = null, ws = null, connectedId = "", attachId = "", booted = false;
     const syncing = new Set();
     function loadCollapsed() {
       try {
@@ -314,17 +337,61 @@
         if (collapsedTrees.delete(treeKey(slug, item))) changed = true;
       }
       if (changed) localStorage.setItem("ca-collapsed", JSON.stringify([...collapsedTrees]));
+      return changed;
     }
     function scrollToSession(id) {
       document.querySelector(`[data-session="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest" });
     }
     function detachView() {
       state.activeId = "";
+      state.openingId = "";
+      state.openingPhase = "";
       connectedId = "";
       if (ws) { ws.close(); ws = null; }
       if (term) term.reset();
       const badge = document.getElementById("pty-badge");
       if (badge) badge.textContent = "disconnected";
+      const overlay = document.getElementById("terminal-loading");
+      if (overlay) {
+        overlay.classList.add("hidden");
+        overlay.setAttribute("aria-busy", "false");
+      }
+    }
+    function paintOpeningChrome() {
+      const overlay = document.getElementById("terminal-loading");
+      const label = document.getElementById("terminal-loading-label");
+      const badge = document.getElementById("pty-badge");
+      if (!overlay || !label) return;
+      if (!state.openingId) {
+        overlay.classList.add("hidden");
+        overlay.setAttribute("aria-busy", "false");
+        return;
+      }
+      const known = findSessionRecord(state.openingId);
+      const name = known ? sessionName(known.session) : "session";
+      label.textContent = state.openingPhase === "waiting" ? `Waiting to open ${name}…` : `Opening ${name}…`;
+      overlay.classList.remove("hidden");
+      overlay.setAttribute("aria-busy", "true");
+      if (badge) badge.textContent = state.openingPhase === "waiting" ? "waiting" : "attaching…";
+    }
+    function beginOpening(id) {
+      state.openingId = id;
+      state.openingPhase = "attaching";
+      renderSidebar();
+      renderHeader();
+    }
+    function finishOpening(id) {
+      if (!state.openingId) return;
+      if (id && state.openingId !== id) return;
+      state.openingId = "";
+      state.openingPhase = "";
+      const overlay = document.getElementById("terminal-loading");
+      if (overlay) {
+        overlay.classList.add("hidden");
+        overlay.setAttribute("aria-busy", "false");
+      }
+      renderSidebar();
+      renderHeader();
     }
     function hideModal(id) {
       document.getElementById(id)?.classList.add("hidden");
@@ -367,12 +434,33 @@
     }
     async function selectSession(id, options = {}) {
       const known = findSessionRecord(id);
-      if (known) revealTree(known.slug, known.workdir);
+      const revealed = known ? revealTree(known.slug, known.workdir) : false;
+      if (id && state.openingId === id) {
+        if (revealed) renderSidebar();
+        scrollToSession(id);
+        return;
+      }
+      if (id && state.activeId === id && connectedId === id && ws && ws.readyState === 1) {
+        if (revealed) renderSidebar();
+        const current = active();
+        if (current && options.route !== false) writeRoute(current.repo.slug, current.session_id, options.replace === true);
+        scrollToSession(id);
+        return;
+      }
       state.activeId = id;
       localStorage.setItem("ca-session", id);
       connectedId = "";
       if (ws) { ws.close(); ws = null; }
-      await refresh();
+      beginOpening(id);
+      try {
+        scrollToSession(id);
+        await refresh();
+      } catch (err) {
+        finishOpening(id);
+        const badge = document.getElementById("pty-badge");
+        if (badge && (badge.textContent === "attaching…" || badge.textContent === "waiting")) badge.textContent = "disconnected";
+        throw err;
+      }
       const current = active();
       if (current && options.route !== false) writeRoute(current.repo.slug, current.session_id, options.replace === true);
       scrollToSession(id);
@@ -498,18 +586,32 @@
     }
     function renderSidebar() {
       const root = document.getElementById("sidebar-tree");
+      const scroll = root.scrollTop;
       if (!state.repos.length) {
         root.innerHTML = `<p class="text-xs text-zinc-500 px-2">No repositories yet.</p>`;
+        root.scrollTop = scroll;
         return;
       }
       const icon = (path) => `<svg viewBox="0 0 24 24" class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2">${path}</svg>`;
       const sessionRows = (list) => (list || []).map((session) => {
         const selected = session.session_id === state.activeId;
+        const opening = session.session_id === state.openingId;
         const color = session.state === "working" ? "bg-emerald-400" : session.state === "waiting" ? "bg-amber-400" : session.state === "error" ? "bg-red-400" : session.state === "finished" ? "bg-sky-400" : "bg-zinc-600";
-        return `<div class="flex items-start gap-1 ${selected ? "bg-surface-800 text-white border border-surface-700" : "text-zinc-400"} rounded-lg px-1.5 py-1">
-          <button data-session="${esc(session.session_id)}" class="flex-1 min-w-0 text-left px-1 py-1 text-xs">
-            <div class="flex items-center gap-2"><span class="w-2 h-2 rounded-full ${color}"></span><span class="truncate">${esc(sessionName(session))}</span></div>
-            <div class="pl-4 mt-1 text-[10px] font-mono text-zinc-500">${esc(session.agent_cli)} · ${esc(session.state)}</div>
+        const marker = opening
+          ? `<span class="session-spinner" aria-hidden="true"></span>`
+          : `<span class="w-2 h-2 rounded-full ${color} shrink-0"></span>`;
+        const meta = opening
+          ? (state.openingPhase === "waiting" ? "waiting…" : "opening…")
+          : `${esc(session.agent_cli)} · ${esc(session.state)}`;
+        const rowTone = opening
+          ? "bg-surface-800 text-white border border-emerald-500/40"
+          : selected
+            ? "bg-surface-800 text-white border border-surface-700"
+            : "text-zinc-400";
+        return `<div class="flex items-start gap-1 ${rowTone} rounded-lg px-1.5 py-1">
+          <button data-session="${esc(session.session_id)}" aria-busy="${opening ? "true" : "false"}" class="flex-1 min-w-0 text-left px-1 py-1 text-xs">
+            <div class="flex items-center gap-2">${marker}<span class="truncate">${esc(sessionName(session))}</span></div>
+            <div class="pl-4 mt-1 text-[10px] font-mono ${opening ? "text-emerald-300" : "text-zinc-500"}">${meta}</div>
           </button>
           <button data-archive="${esc(session.session_id)}" title="Archive" class="mt-1 p-1 rounded text-zinc-500 hover:text-zinc-200 hover:bg-surface-700">${icon('<path d="M3 7h18M5 7v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V7M9 11h6"/>')}</button>
         </div>`;
@@ -570,18 +672,22 @@
         locked: repo.locked,
         children: nestChildren(repo.children || []),
       }, "", 0)).join("");
+      root.scrollTop = scroll;
     }
     function renderHeader() {
       const current = active();
       const dot = document.getElementById("status-dot");
+      paintOpeningChrome();
       if (!current) {
-        document.getElementById("session-title").textContent = "No session";
+        document.getElementById("session-title").textContent = state.openingId ? "Opening session…" : "No session";
         document.getElementById("repo-badge").classList.add("hidden");
         document.getElementById("cli-badge").classList.add("hidden");
-        document.getElementById("cwd-label").textContent = "Select a session to attach its tmux pane";
-        document.getElementById("tmux-label").textContent = "";
+        document.getElementById("cwd-label").textContent = state.openingId ? "Opening session…" : "Select a session to attach its tmux pane";
+        document.getElementById("tmux-label").textContent = state.openingId || "";
         document.getElementById("archive-btn").classList.add("hidden");
-        dot.className = "w-2.5 h-2.5 rounded-full bg-zinc-600 shrink-0";
+        dot.className = state.openingId
+          ? "w-2.5 h-2.5 rounded-full bg-emerald-400 shrink-0 animate-pulse"
+          : "w-2.5 h-2.5 rounded-full bg-zinc-600 shrink-0";
         return;
       }
       document.getElementById("session-title").textContent = sessionName(current);
@@ -596,7 +702,10 @@
         ? "text-[11px] font-mono px-2 py-0.5 rounded border bg-sky-500/10 text-sky-300 border-sky-500/30"
         : "text-[11px] font-mono px-2 py-0.5 rounded border bg-emerald-500/10 text-emerald-300 border-emerald-500/30";
       const colors = { working: "bg-emerald-400", waiting: "bg-amber-400", suspended: "bg-zinc-500", finished: "bg-sky-400", error: "bg-red-400" };
-      dot.className = `w-2.5 h-2.5 rounded-full shrink-0 ${colors[current.state] || "bg-zinc-500"}`;
+      const opening = state.openingId === current.session_id && state.openingPhase !== "waiting";
+      dot.className = opening
+        ? "w-2.5 h-2.5 rounded-full shrink-0 bg-emerald-400 animate-pulse"
+        : `w-2.5 h-2.5 rounded-full shrink-0 ${colors[current.state] || "bg-zinc-500"}`;
       document.getElementById("pause-btn").textContent = current.state === "suspended" ? "Resume" : "Suspend";
       document.getElementById("archive-btn").classList.remove("hidden");
       document.getElementById("cwd-label").textContent = `${current.repo.local_path} (${current.branch})`;
@@ -633,35 +742,64 @@
     function holdForTurn(id) {
       const holdId = `hold:${id}`;
       if (connectedId === holdId) return;
-      if (ws) ws.close();
+      if (ws) {
+        const previous = ws;
+        ws = null;
+        connectedId = "";
+        previous.close();
+      }
       connectedId = holdId;
       ensureTerm();
       if (term) {
         term.reset();
         term.write("\r\nWaiting for the other session to stop working.\r\n");
       }
-      document.getElementById("pty-badge").textContent = "waiting";
+      state.openingId = id;
+      state.openingPhase = "waiting";
+      renderSidebar();
+      renderHeader();
     }
     function connectPty(id) {
       ensureTerm();
       if (!term) {
+        finishOpening(id);
         document.getElementById("pty-badge").textContent = "xterm failed to load";
         return;
       }
-      if (ws) ws.close();
+      if (ws) {
+        const previous = ws;
+        ws = null;
+        connectedId = "";
+        previous.close();
+      }
       connectedId = id;
       term.reset();
       const proto = location.protocol === "https:" ? "wss:" : "ws:";
       ws = new WebSocket(`${proto}//${location.host}/api/sessions/${encodeURIComponent(id)}/pty`);
-      ws.onopen = () => { document.getElementById("pty-badge").textContent = "tmux attached"; fit.fit(); sendResize(); };
+      ws.onopen = () => {
+        finishOpening(id);
+        document.getElementById("pty-badge").textContent = "tmux attached";
+        fit.fit();
+        sendResize();
+      };
       ws.onmessage = (event) => term.write(event.data);
-      ws.onclose = () => { if (connectedId === id) document.getElementById("pty-badge").textContent = "detached"; };
+      ws.onclose = () => {
+        if (connectedId !== id) return;
+        finishOpening(id);
+        document.getElementById("pty-badge").textContent = "detached";
+      };
     }
     async function refresh() {
       const [repos, host] = await Promise.all([api("/api/repos"), api("/api/host")]);
       state.repos = repos.repos;
       state.host = host;
-      if (state.activeId && !sessions().some((session) => session.session_id === state.activeId)) state.activeId = "";
+      if (state.activeId && !sessions().some((session) => session.session_id === state.activeId)) {
+        const missing = state.activeId;
+        finishOpening(missing);
+        state.activeId = "";
+        const badge = document.getElementById("pty-badge");
+        if (badge && !state.openingId && (badge.textContent === "attaching…" || badge.textContent === "waiting")) badge.textContent = "disconnected";
+      }
       renderSidebar();
       renderHeader();
       renderHost();
@@ -672,12 +810,23 @@
       }
       if (!state.activeId || state.activeId === connectedId) return;
       const id = state.activeId;
+      if (attachId === id) return;
+      attachId = id;
+      if (state.openingId !== id || state.openingPhase !== "attaching") {
+        state.openingId = id;
+        state.openingPhase = "attaching";
+        renderSidebar();
+        renderHeader();
+      }
       try {
         await api(`/api/sessions/${encodeURIComponent(id)}/attach`, { method: "POST", body: {} });
       } catch (err) {
         toast(err.message, { sticky: true });
+      } finally {
+        if (attachId === id) attachId = "";
       }
       if (state.activeId === id) connectPty(id);
+      else if (state.openingId === id) finishOpening(id);
     }
     const APP_VERSION = "1.3.0";
     function paintVersion(version) {
@@ -812,7 +961,11 @@
       if (info) { openRepoInfo(info.dataset.repoInfo, info.dataset.repoPath || ""); return; }
       const button = event.target.closest("[data-session]");
       if (!button) return;
-      await selectSession(button.dataset.session);
+      try {
+        await selectSession(button.dataset.session);
+      } catch (err) {
+        toast(err.message, { sticky: true });
+      }
     });
     document.getElementById("archive-btn").addEventListener("click", async () => {
       const current = active();
@@ -1114,7 +1267,10 @@
     }
     document.getElementById("archive-list").addEventListener("click", async (event) => {
       const button = event.target.closest("[data-reopen]");
-      if (!button) return;
+      if (!button || button.disabled) return;
+      const reopenLabel = button.textContent;
+      button.disabled = true;
+      button.textContent = "Opening…";
       try {
         const result = await api(`/api/sessions/${encodeURIComponent(button.dataset.reopen)}/resume`, { method: "POST", body: {} });
         state.activeId = button.dataset.reopen;
@@ -1122,7 +1278,11 @@
         document.getElementById("archive-modal").classList.add("hidden");
         if (result.suspended?.length) toast(`Suspended ${result.suspended.join(", ")} so this session could reopen.`);
         await selectSession(state.activeId);
-      } catch (err) { toast(err.message, { sticky: true }); }
+      } catch (err) {
+        button.disabled = false;
+        button.textContent = reopenLabel;
+        toast(err.message, { sticky: true });
+      }
     });
     document.getElementById("new-session-btn").addEventListener("click", () => openSessionModal());
     function paintSessionLock() {
