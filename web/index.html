@@ -123,10 +123,10 @@
         <div class="h-full bg-[#0c0c0e] border border-surface-800 rounded-xl overflow-hidden flex flex-col">
           <div class="h-8 px-4 border-b border-surface-800 flex items-center gap-3 text-[11px] font-mono text-zinc-500">
             <span id="cwd-label" class="truncate min-w-0 flex-1">Select a session to attach its tmux pane</span>
-            <span class="hidden md:inline shrink-0 text-zinc-600">Ctrl+Shift+V paste · drop files</span>
+            <span class="hidden md:inline shrink-0 text-zinc-600">Ctrl+C copy · Ctrl+V paste · drop files</span>
             <span id="pty-badge" class="shrink-0">disconnected</span>
           </div>
-          <div id="terminal-wrap" title="Ctrl+Shift+C copies, Ctrl+Shift+V pastes, and dropped files are linked into the session" class="flex-1 min-h-0 relative flex flex-col">
+          <div id="terminal-wrap" title="Ctrl+C copies a selection, Ctrl+V pastes into the session, and dropped files are linked" class="flex-1 min-h-0 relative flex flex-col">
             <div id="terminal" class="flex-1 min-h-0"></div>
             <div id="drop-overlay" class="hidden absolute inset-0 z-20 flex items-center justify-center bg-emerald-500/10 border-2 border-dashed border-emerald-400/70 pointer-events-none">
               <span id="drop-overlay-text" class="rounded-lg bg-surface-900/90 border border-emerald-500/40 px-4 py-2 text-sm text-emerald-200">Drop to link into this session</span>
@@ -743,30 +743,28 @@
       for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
       return new TextDecoder().decode(bytes);
     }
-    async function writeClipboard(text) {
+    function writeClipboard(text) {
       if (!text) return false;
-      try {
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-          await navigator.clipboard.writeText(text);
-          return true;
-        }
-      } catch { /* The page can still copy through a selected field. */ }
+      let copied = false;
       try {
         const area = document.createElement("textarea");
         area.value = text;
         area.setAttribute("readonly", "");
         area.style.position = "fixed";
-        area.style.left = "-9999px";
+        area.style.top = "0";
+        area.style.left = "0";
+        area.style.opacity = "0";
         document.body.appendChild(area);
         area.focus();
         area.select();
-        const ok = document.execCommand("copy");
+        copied = document.execCommand("copy");
         area.remove();
-        if (term) term.focus();
-        return ok;
       } catch {
-        return false;
+        copied = false;
       }
+      if (term) term.focus();
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).catch(() => {});
+      return copied;
     }
     async function pasteClipboard(target) {
       let text = "";
@@ -794,10 +792,15 @@
       } catch { /* Ignore a clipboard sequence the page cannot decode. */ }
       return true;
     }
+    function commandKey(event) {
+      return event.ctrlKey || event.metaKey;
+    }
     function handleClipboardKey(target, event) {
-      if (event.type !== "keydown") return true;
       const key = String(event.key || "").toLowerCase();
-      const command = event.ctrlKey || event.metaKey;
+      const command = commandKey(event);
+      if (command && !event.shiftKey && !event.altKey && key === "v") return false;
+      if (command && !event.shiftKey && !event.altKey && key === "c" && target.hasSelection()) return false;
+      if (event.type !== "keydown") return true;
       if (command && event.shiftKey && !event.altKey && key === "c") {
         event.preventDefault();
         if (target.hasSelection()) writeClipboard(target.getSelection());
@@ -806,11 +809,6 @@
       if (command && event.shiftKey && !event.altKey && key === "v") {
         event.preventDefault();
         pasteClipboard(target);
-        return false;
-      }
-      if (command && !event.shiftKey && !event.altKey && key === "c" && target.hasSelection()) {
-        event.preventDefault();
-        writeClipboard(target.getSelection());
         return false;
       }
       if (!command && event.shiftKey && !event.altKey && event.key === "Insert") {
@@ -823,6 +821,33 @@
     function bindSessionClipboard(target) {
       if (target.parser && target.parser.registerOscHandler) target.parser.registerOscHandler(52, (data) => handleOsc52(target, data));
       target.attachCustomKeyEventHandler((event) => handleClipboardKey(target, event));
+      target.element.addEventListener("copy", (event) => {
+        if (!target.hasSelection() || !event.clipboardData) return;
+        const text = target.getSelection();
+        if (!text) return;
+        event.preventDefault();
+        event.stopPropagation();
+        event.clipboardData.setData("text/plain", text);
+      }, true);
+      target.element.addEventListener("paste", (event) => {
+        const transfer = event.clipboardData;
+        const files = transfer && transfer.files ? [...transfer.files] : [];
+        event.preventDefault();
+        event.stopPropagation();
+        if (files.length) {
+          const id = state.activeId || state.openingId;
+          if (!id) toast("Select a session first");
+          else linkDroppedFiles(id, files.map((file) => ({ file, relative: file.name })));
+          return;
+        }
+        const text = transfer ? transfer.getData("text/plain") : "";
+        if (!text) return;
+        if (text.length > CLIP_LIMIT) {
+          toast("Clipboard is larger than 1 MB");
+          return;
+        }
+        target.paste(text);
+      }, true);
       target.element.addEventListener("mouseup", () => {
         if (target.hasSelection()) writeClipboard(target.getSelection());
       });
