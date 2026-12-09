@@ -126,10 +126,10 @@
             <span class="hidden md:inline shrink-0 text-zinc-600">Ctrl+Shift+V paste · drop files</span>
             <span id="pty-badge" class="shrink-0">disconnected</span>
           </div>
-          <div id="terminal-wrap" title="Ctrl+Shift+C copies, Ctrl+Shift+V pastes, and dropped files are saved in the session" class="flex-1 min-h-0 relative flex flex-col">
+          <div id="terminal-wrap" title="Ctrl+Shift+C copies, Ctrl+Shift+V pastes, and dropped files are pasted into the session" class="flex-1 min-h-0 relative flex flex-col">
             <div id="terminal" class="flex-1 min-h-0"></div>
             <div id="drop-overlay" class="hidden absolute inset-0 z-20 flex items-center justify-center bg-emerald-500/10 border-2 border-dashed border-emerald-400/70 pointer-events-none">
-              <span id="drop-overlay-text" class="rounded-lg bg-surface-900/90 border border-emerald-500/40 px-4 py-2 text-sm text-emerald-200">Drop to send into this session</span>
+              <span id="drop-overlay-text" class="rounded-lg bg-surface-900/90 border border-emerald-500/40 px-4 py-2 text-sm text-emerald-200">Drop to paste into this session</span>
             </div>
             <div id="terminal-loading" role="status" aria-live="polite" aria-busy="false" class="hidden absolute inset-0 z-10 flex items-center justify-center bg-[#0c0c0e]/80">
               <div class="flex items-center gap-3 rounded-lg border border-surface-700 bg-surface-900 px-4 py-3 shadow-lg">
@@ -733,7 +733,6 @@
       document.getElementById("cursor-stat").textContent = host.cursor_cli || host.grok || "missing";
     }
     const CLIP_LIMIT = 1024 * 1024;
-    const DROP_LIMIT = 32 * 1024 * 1024;
     const DROP_COUNT = 200;
     function decodeClipboard(payload) {
       const clean = String(payload || "").replace(/\s/g, "");
@@ -893,44 +892,69 @@
       }
       return collected;
     }
-    async function uploadSessionFile(id, file, relative) {
-      const res = await fetch(`/api/sessions/${encodeURIComponent(id)}/files?name=${encodeURIComponent(relative)}`, {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "content-type": "application/octet-stream" },
-        body: file,
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Could not send that file");
-      return data;
+    function sessionCanPaste() {
+      return Boolean(term && ws && ws.readyState === 1);
     }
-    async function sendDroppedFiles(id, dropped) {
+    function pasteIntoSession(text) {
+      if (!sessionCanPaste()) {
+        toast("Attach the session terminal before pasting");
+        return false;
+      }
+      if (!text) return false;
+      if (text.length > CLIP_LIMIT) {
+        toast("That paste is larger than 1 MB");
+        return false;
+      }
+      term.focus();
+      term.paste(text);
+      return true;
+    }
+    function droppedPaste(loaded) {
+      if (loaded.length === 1) return loaded[0].text;
+      return loaded.map((part) => `${part.relative}\n${part.text}`).join("\n\n");
+    }
+    async function pasteDroppedFiles(dropped) {
+      if (!sessionCanPaste()) {
+        toast("Attach the session terminal before pasting");
+        return;
+      }
       const batch = dropped.slice(0, DROP_COUNT);
-      if (dropped.length > DROP_COUNT) toast("Sending the first 200 files");
-      const saved = [];
+      if (dropped.length > DROP_COUNT) toast("Pasting the first 200 files");
+      const loaded = [];
       let skipped = 0;
-      for (const item of batch) {
-        if (item.file.size > DROP_LIMIT) {
+      for (let i = 0; i < batch.length; i += 1) {
+        const item = batch[i];
+        showDropOverlay(batch.length === 1 ? `Pasting ${item.relative}…` : `Reading ${i + 1} of ${batch.length}…`);
+        if (item.file.size > CLIP_LIMIT) {
           skipped += 1;
           continue;
         }
-        showDropOverlay(batch.length === 1 ? `Sending ${item.relative}…` : `Sending ${saved.length + 1} of ${batch.length}…`);
+        let text = "";
         try {
-          const data = await uploadSessionFile(id, item.file, item.relative);
-          saved.push(data.name || item.relative);
-        } catch (err) {
-          hideDropOverlay();
-          toast(saved.length ? `${err.message} Saved ${saved.length} before it stopped.` : err.message);
-          return;
+          text = await item.file.text();
+        } catch {
+          skipped += 1;
+          continue;
         }
+        if (!text || text.includes("\0")) {
+          skipped += 1;
+          continue;
+        }
+        const next = loaded.concat([{ relative: item.relative, text }]);
+        if (droppedPaste(next).length > CLIP_LIMIT) {
+          skipped += batch.length - i;
+          break;
+        }
+        loaded.push({ relative: item.relative, text });
       }
       hideDropOverlay();
-      if (!saved.length) {
-        toast("Files must be 32 MB or smaller");
+      if (!loaded.length) {
+        toast("Drop a text file of 1 MB or less to paste it");
         return;
       }
-      const label = saved.length === 1 ? saved[0] : `${saved.length} files`;
-      toast(`Saved ${label} in this session${skipped ? ` (${skipped} too large)` : ""}`);
+      if (!pasteIntoSession(droppedPaste(loaded))) return;
+      const label = loaded.length === 1 ? loaded[0].relative : `${loaded.length} files`;
+      toast(`Pasted ${label} into this session${skipped ? ` (${skipped} skipped)` : ""}`);
     }
     async function receiveDrop(event) {
       const id = state.activeId || state.openingId;
@@ -951,14 +975,11 @@
         return;
       }
       if (dropped.length) {
-        await sendDroppedFiles(id, dropped);
+        await pasteDroppedFiles(dropped);
         return;
       }
       const text = event.dataTransfer ? event.dataTransfer.getData("text/plain") : "";
-      if (text && term) {
-        if (text.length > CLIP_LIMIT) toast("That drop is larger than 1 MB");
-        else term.paste(text);
-      }
+      if (text) pasteIntoSession(text);
     }
     function bindSessionDrop() {
       const wrap = document.getElementById("terminal-wrap");
@@ -976,7 +997,7 @@
       wrap.addEventListener("dragenter", (event) => {
         event.preventDefault();
         if (wrap.contains(event.relatedTarget)) return;
-        if (draggingFiles(event)) showDropOverlay("Drop to send into this session");
+        if (draggingFiles(event)) showDropOverlay("Drop to paste into this session");
       });
       wrap.addEventListener("dragover", (event) => {
         event.preventDefault();
