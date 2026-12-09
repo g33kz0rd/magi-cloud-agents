@@ -52,6 +52,7 @@ if [[ -f package.json ]]; then
   npm run build
   npm prune --omit=dev
 fi
+bash scripts/install-tmux-host.sh
 sudo systemctl restart cloud-agent
 curl -fsS http://127.0.0.1:4000/health
 echo

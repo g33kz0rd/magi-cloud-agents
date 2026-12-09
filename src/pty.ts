@@ -5,7 +5,7 @@ import type { WebSocket } from "ws";
 import { HttpError } from "./errors.js";
 import { requireSession } from "./sessions.js";
 import { terminalStaysOpen } from "./terminal-hold.js";
-import { capturePaneAnsi, detachClientPid, paneState, refreshClient, tmuxHas, tmuxPersist } from "./tmux.js";
+import { capturePaneAnsi, detachClientPid, paneState, refreshClient, tmuxHas, tmuxHostUp, tmuxPersist, tmuxSocket } from "./tmux.js";
 
 interface ClientMessage {
   type?: string;
@@ -55,20 +55,29 @@ export function attachPty(socket: WebSocket, request: FastifyRequest): void {
     return;
   }
 
-  let entry = previous && !previous.exited ? previous : null;
-  const reuse = entry !== null;
-  if (!entry) {
-    if (previous?.exited) pool.delete(id);
-    try {
-      entry = openPty(id, session.tmux_name);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : "cannot attach";
-      send(`\r\n[cloud-agent] ${message}\r\n`);
-      socket.close();
+  const live = previous && !previous.exited ? previous : null;
+  if (live) {
+    watch(live, socket, true);
+    return;
+  }
+  if (previous?.exited) pool.delete(id);
+  void openLive(id, session.tmux_name, socket, send);
+}
+
+async function openLive(id: string, tmuxName: string, socket: WebSocket, send: (text: string) => void): Promise<void> {
+  try {
+    if (!(await tmuxHostUp())) throw new Error("cloud-agent tmux host is not running");
+    const current = pool.get(id);
+    if (current && !current.exited) {
+      watch(current, socket, true);
       return;
     }
+    watch(openPty(id, tmuxName), socket, false);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "cannot attach";
+    send(`\r\n[cloud-agent] ${message}\r\n`);
+    socket.close();
   }
-  watch(entry, socket, reuse);
 }
 
 export function startPtySweeper(): void {
@@ -80,7 +89,7 @@ export function startPtySweeper(): void {
 }
 
 function openPty(id: string, tmuxName: string): LivePty {
-  const term = pty.spawn("tmux", ["attach-session", "-t", tmuxName], {
+  const term = pty.spawn("tmux", ["-S", tmuxSocket(), "attach-session", "-t", tmuxName], {
     name: "xterm-256color",
     cols: 120,
     rows: 32,
@@ -225,6 +234,7 @@ async function shouldHold(id: string): Promise<boolean> {
   }
   if (state === "working") return true;
   if (state !== "waiting" && state !== "suspended") return false;
+  if (!(await tmuxHostUp())) return true;
   if (!(await tmuxHas(tmuxName))) return false;
   const pane = await paneState(tmuxName);
   return terminalStaysOpen(state, !pane.dead && pane.pid !== null);

@@ -105,6 +105,8 @@ else
   fi
 fi
 
+bash scripts/install-tmux-host.sh
+
 NODE="$(readlink -f "$(command -v node)")"
 sed "s#__NODE__#${NODE}#" /opt/cloud-agent/deploy/cloud-agent.service | sudo tee /etc/systemd/system/cloud-agent.service >/dev/null
 sudo systemctl daemon-reload

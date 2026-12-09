@@ -1,0 +1,12 @@
+[Unit]
+Description=Magi cloud agent tmux host
+
+[Service]
+Type=simple
+Environment=HOME=/home/gik
+ExecStart=/opt/cloud-agent/scripts/tmux-host.sh
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target

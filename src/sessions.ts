@@ -12,7 +12,8 @@ import { cleanRelative, defaultBranchName, ignorePlanDir, nestedGitDir } from ".
 import { run } from "./proc.js";
 import { assertModelAllowed, defaultAgent, defaultModel, providerEnv, resolveCatalogModel } from "./providers.js";
 import { findRepo, type RepoRow } from "./repos.js";
-import { capturePane, isPaneStopped, paneState, sendKeys, shellQuote, signalPane, tmuxHas, tmuxKill, tmuxNew, tmuxPersist } from "./tmux.js";
+import { pendingPromptReady, sessionLost } from "./tmux-host.js";
+import { capturePane, isPaneStopped, paneState, sendKeys, shellQuote, signalPane, tmuxHas, tmuxHostUp, tmuxKill, tmuxNew, tmuxPersist } from "./tmux.js";
 
 export interface SessionRow {
   id: string;
@@ -316,12 +317,65 @@ exec "$AGENT_BIN" ${argLine}
   await tmuxNew(id, repoDir, script);
   if (resume?.reattach || command.promptInArgs || !prompt) return;
   fs.writeFileSync(path.join(dir, "prompt.txt"), prompt, { mode: 0o600 });
+  fs.writeFileSync(pendingPath(id), prompt, { mode: 0o600 });
   const timer = setTimeout(() => {
-    void sendKeys(id, prompt).catch((err) => {
+    void deliverPendingPrompt(id).catch((err) => {
       console.error(`prompt delivery failed for ${id}:`, err instanceof Error ? err.message : err);
     });
   }, 2500);
   timer.unref?.();
+}
+
+function pendingPath(id: string): string {
+  return path.join(config().dataDir, "sessions", id, "prompt.pending");
+}
+
+function sendingPath(id: string): string {
+  return path.join(config().dataDir, "sessions", id, "prompt.sending");
+}
+
+function claimPending(id: string): string | null {
+  try {
+    fs.renameSync(pendingPath(id), sendingPath(id));
+  } catch {
+    return null;
+  }
+  try {
+    return fs.readFileSync(sendingPath(id), "utf8");
+  } catch {
+    return null;
+  }
+}
+
+function restorePending(id: string): void {
+  try {
+    fs.renameSync(sendingPath(id), pendingPath(id));
+  } catch {
+    // Another delivery already restored or removed the file.
+  }
+}
+
+/** Send a prompt that was still waiting when this process last exited. The rename makes the send happen once. */
+async function deliverPendingPrompt(id: string): Promise<void> {
+  if (!fs.existsSync(pendingPath(id))) return;
+  const row = db().prepare("SELECT * FROM agent_sessions WHERE id = ?").get(id) as SessionRow | undefined;
+  if (!row) return;
+  const hostUp = await tmuxHostUp();
+  let alive = false;
+  if (hostUp && (await tmuxHas(row.tmux_name))) {
+    const pane = await paneState(row.tmux_name);
+    alive = !pane.dead && pane.pid !== null;
+  }
+  if (!pendingPromptReady(hostUp, true, alive)) return;
+  const text = claimPending(id);
+  if (text === null) return;
+  try {
+    await sendKeys(row.tmux_name, text);
+    fs.rmSync(sendingPath(id), { force: true });
+  } catch (err) {
+    restorePending(id);
+    throw err;
+  }
 }
 
 function repoPlace(repo: RepoRow, workdir: string | null | undefined): { relative: string; dir: string } {
@@ -501,6 +555,7 @@ export function startPoller(): void {
 }
 
 export async function reconcileSessions(): Promise<void> {
+  if (!(await tmuxHostUp())) return;
   const rows = db()
     .prepare("SELECT * FROM agent_sessions WHERE state IN ('working', 'waiting', 'suspended')")
     .all() as SessionRow[];
@@ -516,11 +571,13 @@ export async function reconcileSessions(): Promise<void> {
       }
       continue;
     }
-    if (!(await tmuxHas(row.tmux_name))) {
-      if (row.state === "working" || row.state === "waiting") setState(row.id, "error", "tmux session ended");
+    const hasSession = await tmuxHas(row.tmux_name);
+    if (!hasSession) {
+      if (sessionLost(true, false, row.state)) setState(row.id, "error", "tmux session ended");
       continue;
     }
     await tmuxPersist(row.tmux_name);
+    await deliverPendingPrompt(row.id);
     const stopped = await isPaneStopped(row.tmux_name);
     if (stopped && (row.state === "working" || row.state === "waiting")) setState(row.id, "suspended", "");
     if (!stopped && row.state === "suspended") await signalPane(row.tmux_name, "STOP");
@@ -529,6 +586,7 @@ export async function reconcileSessions(): Promise<void> {
 }
 
 async function refreshRunning(): Promise<void> {
+  if (!(await tmuxHostUp())) return;
   const rows = db()
     .prepare("SELECT * FROM agent_sessions WHERE state IN ('working', 'waiting', 'suspended')")
     .all() as SessionRow[];
@@ -538,10 +596,13 @@ async function refreshRunning(): Promise<void> {
 
 async function refreshOne(row: SessionRow): Promise<void> {
   if (row.queued) return;
-  if (!(await tmuxHas(row.tmux_name))) {
-    if (row.state === "working" || row.state === "waiting") setState(row.id, "error", "tmux session ended");
+  if (!(await tmuxHostUp())) return;
+  const hasSession = await tmuxHas(row.tmux_name);
+  if (!hasSession) {
+    if (sessionLost(true, false, row.state)) setState(row.id, "error", "tmux session ended");
     return;
   }
+  await deliverPendingPrompt(row.id);
   if (row.state === "suspended") {
     await refreshTitle(row);
     return;

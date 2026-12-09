@@ -79,6 +79,11 @@ npm ci --include=dev
 npm run build
 npm prune --omit=dev
 
+# The tmux host is a user service. Start it if needed, and do not restart it:
+# a restart kills the agent sessions. This runs before the web process is
+# signaled, so a broken host leaves the current server up.
+bash "$ROOT/scripts/install-tmux-host.sh"
+
 old="$(systemctl show -p MainPID --value cloud-agent)"
 if [[ -z "$old" || "$old" == "0" ]]; then
   echo "cloud-agent is not running; systemctl start needs polkit this session does not have" >&2

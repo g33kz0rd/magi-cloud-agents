@@ -253,7 +253,7 @@
   <script>
     const TEST_PROMPT = "test123";
     const state = { email: "", repos: [], models: [], providers: null, host: null, activeId: localStorage.getItem("ca-session") || "", openingId: "", openingPhase: "", cli: "cursor-cli", config: null };
-    let term = null, fit = null, ws = null, connectedId = "", attachId = "", booted = false;
+    let term = null, fit = null, ws = null, connectedId = "", attachId = "", booted = false, reopenView = "";
     const syncing = new Set();
     function loadCollapsed() {
       try {
@@ -347,6 +347,7 @@
       state.openingId = "";
       state.openingPhase = "";
       connectedId = "";
+      reopenView = "";
       if (ws) { ws.close(); ws = null; }
       if (term) term.reset();
       const badge = document.getElementById("pty-badge");
@@ -450,6 +451,7 @@
       state.activeId = id;
       localStorage.setItem("ca-session", id);
       connectedId = "";
+      reopenView = "";
       if (ws) { ws.close(); ws = null; }
       beginOpening(id);
       try {
@@ -775,18 +777,21 @@
       connectedId = id;
       term.reset();
       const proto = location.protocol === "https:" ? "wss:" : "ws:";
-      ws = new WebSocket(`${proto}//${location.host}/api/sessions/${encodeURIComponent(id)}/pty`);
-      ws.onopen = () => {
+      const socket = new WebSocket(`${proto}//${location.host}/api/sessions/${encodeURIComponent(id)}/pty`);
+      ws = socket;
+      socket.onopen = () => {
         finishOpening(id);
         document.getElementById("pty-badge").textContent = "tmux attached";
         fit.fit();
         sendResize();
       };
-      ws.onmessage = (event) => term.write(event.data);
-      ws.onclose = () => {
-        if (connectedId !== id) return;
+      socket.onmessage = (event) => term.write(event.data);
+      socket.onclose = () => {
+        if (ws !== socket || connectedId !== id) return;
         finishOpening(id);
-        document.getElementById("pty-badge").textContent = "detached";
+        connectedId = "";
+        reopenView = id;
+        document.getElementById("pty-badge").textContent = "reconnecting";
       };
     }
     async function refresh() {
@@ -806,6 +811,18 @@
       const current = active();
       if (current?.queued) {
         holdForTurn(current.session_id);
+        return;
+      }
+      if (reopenView && reopenView !== state.activeId) reopenView = "";
+      if (reopenView && state.activeId === reopenView && state.activeId !== connectedId) {
+        const id = state.activeId;
+        reopenView = "";
+        if (current && current.state !== "finished" && current.state !== "error" && current.state !== "archived") {
+          connectPty(id);
+        } else {
+          const badge = document.getElementById("pty-badge");
+          if (badge) badge.textContent = "detached";
+        }
         return;
       }
       if (!state.activeId || state.activeId === connectedId) return;
@@ -987,7 +1004,10 @@
         const path = current.state === "suspended" ? "resume" : "suspend";
         const result = await api(`/api/sessions/${encodeURIComponent(current.session_id)}/${path}`, { method: "POST", body: {} });
         if (result.suspended?.length) toast(`Suspended ${result.suspended.join(", ")} so this session could resume.`);
-        if (path === "resume") connectedId = "";
+        if (path === "resume") {
+          connectedId = "";
+          reopenView = "";
+        }
         await refresh();
       } catch (err) { toast(err.message, { sticky: true }); }
     });
