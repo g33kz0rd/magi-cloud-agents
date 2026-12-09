@@ -28,7 +28,7 @@ import { modelsPublic, providerPublic, saveProviders } from "./providers.js";
 import { parseAppPath } from "./page-path.js";
 import { attachPty } from "./pty.js";
 import { githubRepos, listRepos, queueClone, repoInfo, repoStatus, syncRepo, updateRepoTargets } from "./repos.js";
-import { archiveSession, attachSession, changeModel, createSession, executePlan, resumeSession, sessionInfo, sessionUploadRoot, suspendSession } from "./sessions.js";
+import { archiveSession, attachSession, changeModel, createSession, executePlan, resumeSession, sessionDropDir, sessionInfo, suspendSession } from "./sessions.js";
 import { MAX_UPLOAD_BYTES, prepareUploadFile } from "./uploads.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -347,7 +347,7 @@ export async function buildApp() {
       if (!name.trim()) throw new HttpError(400, "File name is required");
       const bytes = Buffer.isBuffer(request.body) ? request.body : Buffer.alloc(0);
       if (bytes.length > MAX_UPLOAD_BYTES) throw new HttpError(413, "File is larger than 32 MB");
-      const root = await sessionUploadRoot(id);
+      const root = sessionDropDir(id);
       const dest = prepareUploadFile(root, name, (candidate) => fs.existsSync(candidate));
       if (!dest) throw new HttpError(400, "Invalid file name");
       fs.writeFileSync(dest, bytes, { mode: 0o644 });

@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { chooseUploadRoot, prepareUploadFile, resolveUploadRoot, safeRelative } from "./uploads.js";
+import { chooseUploadRoot, dropDirectory, prepareUploadFile, resolveUploadRoot, safeRelative } from "./uploads.js";
 
 test("safeRelative keeps ordinary files and nested drops", () => {
   assert.equal(safeRelative("notes.txt"), "notes.txt");
@@ -20,6 +20,24 @@ test("safeRelative rejects paths that leave the session directory", () => {
   assert.equal(safeRelative(".git/config"), null);
   assert.equal(safeRelative("src/.git/hooks"), null);
   assert.equal(safeRelative("bad\nname"), null);
+});
+
+test("dropDirectory keeps a repo URL and session under the temp folder", () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "drop-root-"));
+  try {
+    assert.equal(
+      dropDirectory(temp, "g33kz0rd/magi-cloud-agents", "sess_abcd1234"),
+      path.join(temp, "github.com", "g33kz0rd", "magi-cloud-agents", "sess_abcd1234", "drag-n-drop"),
+    );
+    assert.equal(
+      dropDirectory(temp, "https://github.com/g33kz0rd/magi-cloud-agents", "sess_abcd1234"),
+      path.join(temp, "github.com", "g33kz0rd", "magi-cloud-agents", "sess_abcd1234", "drag-n-drop"),
+    );
+    assert.equal(dropDirectory(temp, "../etc", "sess_abcd1234"), null);
+    assert.equal(dropDirectory(temp, "g33kz0rd/magi-cloud-agents", "../sess"), null);
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
 });
 
 test("chooseUploadRoot stays inside the session directory", () => {

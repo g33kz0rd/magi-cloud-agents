@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { configureOpenCode, ensureAgentConfigs } from "./agent-config.js";
 import type { AgentCli } from "./agents.js";
@@ -13,8 +14,8 @@ import { run } from "./proc.js";
 import { assertModelAllowed, defaultAgent, defaultModel, providerEnv, resolveCatalogModel } from "./providers.js";
 import { findRepo, type RepoRow } from "./repos.js";
 import { pendingPromptReady, sessionLost } from "./tmux-host.js";
-import { capturePane, isPaneStopped, paneCwd, paneState, sendKeys, shellQuote, signalPane, tmuxHas, tmuxHostUp, tmuxKill, tmuxNew, tmuxPersist } from "./tmux.js";
-import { resolveUploadRoot } from "./uploads.js";
+import { capturePane, isPaneStopped, paneState, sendKeys, shellQuote, signalPane, tmuxHas, tmuxHostUp, tmuxKill, tmuxNew, tmuxPersist } from "./tmux.js";
+import { dropDirectory } from "./uploads.js";
 
 export interface SessionRow {
   id: string;
@@ -517,21 +518,14 @@ export function requireSession(id: string): SessionRow {
   return row;
 }
 
-/** Directory that receives files dropped onto this session. */
-export async function sessionUploadRoot(id: string): Promise<string> {
+/** Temp folder that receives files dropped onto this session. */
+export function sessionDropDir(id: string): string {
   const row = requireSession(id);
   if (row.state === "archived") throw new HttpError(409, "That session is archived");
-  const session = publicSession(row);
-  if (!session.local_path || !fs.existsSync(session.local_path)) {
-    throw new HttpError(409, "That session has no directory");
-  }
-  let pane = "";
-  try {
-    if ((await tmuxHostUp()) && (await tmuxHas(row.tmux_name))) pane = await paneCwd(row.tmux_name);
-  } catch {
-    pane = "";
-  }
-  return resolveUploadRoot(session.local_path, pane);
+  const dir = dropDirectory(os.tmpdir(), publicSession(row).repo, row.id);
+  if (!dir) throw new HttpError(409, "That session has no repository");
+  fs.mkdirSync(dir, { recursive: true, mode: 0o755 });
+  return dir;
 }
 
 export function publicSession(row: SessionRow) {

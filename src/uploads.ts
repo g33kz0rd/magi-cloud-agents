@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { parseRepo } from "./classify.js";
 
 export const MAX_UPLOAD_BYTES = 32 * 1024 * 1024;
 
@@ -14,6 +15,17 @@ export function safeRelative(name: string): string | null {
     if (/[\u0000-\u001f\u007f]/.test(part)) return null;
   }
   return parts.join("/");
+}
+
+/**
+ * Temp folder for files dropped on a session:
+ * `<temp>/github.com/<owner>/<name>/<session>/drag-n-drop`.
+ */
+export function dropDirectory(tempRoot: string, slug: string, sessionId: string): string | null {
+  if (!/^sess_[0-9a-f]{8,64}$/.test(sessionId)) return null;
+  const parsed = parseRepo(slug);
+  if (!parsed || parsed.owner === ".." || parsed.name === "..") return null;
+  return path.join(path.resolve(tempRoot), "github.com", parsed.owner, parsed.name, sessionId, "drag-n-drop");
 }
 
 /** Use the pane directory when it is inside the session directory. */

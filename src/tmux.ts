@@ -61,12 +61,6 @@ export async function tmuxPersist(name: string): Promise<void> {
   await tmux(["set-option", "-t", name, "set-clipboard", "on"]);
 }
 
-export async function paneCwd(name: string): Promise<string> {
-  const result = await tmux(["display-message", "-p", "-t", name, "#{pane_current_path}"]);
-  if (result.code !== 0) return "";
-  return result.stdout.trim();
-}
-
 export async function capturePaneAnsi(name: string): Promise<string> {
   const result = await tmux(["capture-pane", "-e", "-p", "-t", name]);
   if (result.code !== 0) return "";
