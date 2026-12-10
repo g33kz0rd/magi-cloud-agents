@@ -104,6 +104,15 @@
     }
     .session-spinner.lg { width: 1rem; height: 1rem; border-width: 2px; }
     @keyframes session-spin { to { transform: rotate(360deg); } }
+    #toast {
+      position: fixed;
+      z-index: 60;
+      left: 50%;
+      bottom: max(1rem, env(safe-area-inset-bottom));
+      transform: translateX(-50%);
+      width: min(36rem, calc(100vw - 2rem - env(safe-area-inset-left) - env(safe-area-inset-right)));
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
+    }
     @media (prefers-reduced-motion: reduce) {
       .session-spinner { animation: none; }
       #sidebar { transition: none; }
@@ -191,10 +200,6 @@
       </header>
       <div class="hidden md:flex px-5 py-2 border-b border-surface-800 items-center justify-end text-xs">
         <span id="tmux-label" class="font-mono text-zinc-500 truncate"></span>
-      </div>
-      <div id="toast" class="hidden mx-4 mt-3 px-4 py-2 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs flex items-start gap-3">
-        <p id="toast-text" class="flex-1 break-words min-w-0"></p>
-        <button id="toast-close" type="button" title="Dismiss" class="hidden shrink-0 text-amber-200 hover:text-white">✕</button>
       </div>
       <div class="flex-1 p-2 min-h-0 md:p-4">
         <div class="h-full bg-[#0c0c0e] border border-surface-800 rounded-xl overflow-hidden flex flex-col">
@@ -333,6 +338,11 @@
       <select id="session-model" class="w-full bg-surface-950 border border-surface-700 rounded-lg px-3 py-2 text-xs font-mono text-emerald-400"></select>
       <div class="flex flex-wrap justify-end items-center gap-2"><span class="mr-auto text-[11px] text-zinc-500 hidden sm:inline">Ctrl+Enter to start</span><button type="button" data-close class="px-3 py-1.5 text-xs rounded-lg bg-surface-800">Cancel</button><button id="test-btn" type="button" class="px-4 py-1.5 text-xs rounded-lg bg-surface-800 border border-surface-700">Test</button><button id="launch-btn" class="px-4 py-1.5 text-xs rounded-lg bg-emerald-600 text-white">Start</button></div>
     </form>
+  </div>
+
+  <div id="toast" class="hidden px-4 py-2.5 rounded-lg bg-surface-900/95 backdrop-blur-sm border border-amber-500/40 text-amber-200 text-xs flex items-start gap-3">
+    <p id="toast-text" class="flex-1 break-words min-w-0 max-h-[40vh] overflow-y-auto"></p>
+    <button id="toast-close" type="button" title="Dismiss" class="hidden shrink-0 text-amber-200 hover:text-white">✕</button>
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/xterm@5.3.0/lib/xterm.min.js"></script>
