@@ -2,7 +2,7 @@
 <html lang="en" class="dark">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Cloud Agent</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/xterm@5.3.0/css/xterm.min.css" />
@@ -24,6 +24,69 @@
     ::-webkit-scrollbar { width: 6px; height: 6px; }
     ::-webkit-scrollbar-thumb { background: #2e2e36; border-radius: 3px; }
     #terminal .xterm { height: 100%; padding: 8px; }
+    html, body {
+      height: var(--app-height, 100dvh);
+      max-height: var(--app-height, 100dvh);
+    }
+    body {
+      box-sizing: border-box;
+      padding:
+        env(safe-area-inset-top)
+        env(safe-area-inset-right)
+        env(safe-area-inset-bottom)
+        env(safe-area-inset-left);
+      overscroll-behavior: none;
+      -webkit-text-size-adjust: 100%;
+      touch-action: manipulation;
+    }
+    .nav-backdrop { display: none; }
+    .xterm-helper-textarea { font-size: 16px !important; }
+    @media (max-width: 767px) {
+      #sidebar {
+        position: fixed;
+        top: 0;
+        bottom: 0;
+        left: 0;
+        z-index: 40;
+        width: min(20rem, calc(100vw - 3rem));
+        max-width: calc(100vw - 3rem);
+        transform: translateX(-105%);
+        transition: transform 160ms ease;
+        visibility: hidden;
+        padding-top: env(safe-area-inset-top);
+        padding-bottom: env(safe-area-inset-bottom);
+      }
+      #app-view.nav-open #sidebar {
+        transform: none;
+        visibility: visible;
+        box-shadow: 0 0 40px rgba(0, 0, 0, 0.45);
+      }
+      #app-view.nav-open .nav-backdrop {
+        display: block;
+        position: fixed;
+        inset: 0;
+        z-index: 30;
+        background: rgba(0, 0, 0, 0.6);
+      }
+      #terminal .xterm { padding: 4px; }
+      input, select, textarea { font-size: 16px; }
+      #session-actions button,
+      #session-actions select,
+      #nav-toggle,
+      #nav-close,
+      #add-repo-btn {
+        min-height: 2.25rem;
+      }
+      #sidebar-tree button { min-height: 2rem; }
+      #ai-modal > *,
+      #repo-modal > *,
+      #repo-info-modal > *,
+      #archive-modal > *,
+      #session-modal > * {
+        max-height: calc(100dvh - 1.5rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+        padding: 1rem;
+      }
+    }
     .session-spinner {
       width: 0.5rem;
       height: 0.5rem;
@@ -38,12 +101,13 @@
     @keyframes session-spin { to { transform: rotate(360deg); } }
     @media (prefers-reduced-motion: reduce) {
       .session-spinner { animation: none; }
+      #sidebar { transition: none; }
     }
   </style>
 </head>
-<body class="bg-surface-950 text-zinc-200 font-sans antialiased h-screen overflow-hidden">
-  <div id="login-view" class="h-full w-full flex items-center justify-center p-6">
-    <div class="max-w-md w-full bg-surface-900 border border-surface-700 rounded-2xl p-8 shadow-2xl">
+<body class="bg-surface-950 text-zinc-200 font-sans antialiased overflow-hidden">
+  <div id="login-view" class="h-full w-full min-h-0 flex items-center justify-center overflow-y-auto p-4 sm:p-6">
+    <div class="max-w-md w-full bg-surface-900 border border-surface-700 rounded-2xl p-6 shadow-2xl sm:p-8">
       <div class="flex items-center gap-3 mb-6">
         <div class="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400 font-mono font-bold">&gt;_</div>
         <div>
@@ -66,14 +130,20 @@
     </div>
   </div>
 
-  <div id="app-view" class="hidden h-full w-full flex">
-    <aside class="w-80 bg-surface-900 border-r border-surface-800 flex flex-col shrink-0">
+  <div id="app-view" class="hidden h-full w-full min-h-0 overflow-hidden flex flex-col md:flex-row">
+    <div id="nav-backdrop" class="nav-backdrop"></div>
+    <aside id="sidebar" class="w-80 bg-surface-900 border-r border-surface-800 flex flex-col shrink-0">
       <div class="h-14 px-4 border-b border-surface-800 flex items-center justify-between">
         <div class="flex items-center gap-2">
           <div class="w-7 h-7 rounded-lg bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400 font-mono text-xs font-bold">&gt;_</div>
           <span class="font-semibold text-sm text-white">Cloud Agent</span>
         </div>
-        <button id="add-repo-btn" class="px-2 py-1 rounded-md bg-surface-800 hover:bg-surface-700 text-zinc-300 text-xs">+ Repo</button>
+        <div class="flex items-center gap-1">
+          <button id="nav-close" type="button" class="md:hidden p-1.5 rounded-md text-zinc-400 hover:text-white hover:bg-surface-800" aria-label="Close sessions">
+            <svg viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+          </button>
+          <button id="add-repo-btn" class="px-2 py-1 rounded-md bg-surface-800 hover:bg-surface-700 text-zinc-300 text-xs">+ Repo</button>
+        </div>
       </div>
       <div id="sidebar-tree" class="flex-1 overflow-y-auto p-3 space-y-4"></div>
       <div class="p-3 border-t border-surface-800 space-y-3 text-[11px] font-mono text-zinc-400">
@@ -89,37 +159,39 @@
         <div class="flex justify-between"><span>cursor/grok</span><span id="cursor-stat" class="truncate max-w-[11rem]">—</span></div>
         <div class="flex justify-between"><span>version</span><a id="sidebar-version" href="/version" class="text-zinc-300 hover:text-emerald-400">1.3.0</a></div>
         <div class="pt-2 border-t border-surface-800 flex items-center justify-between">
-          <span id="user-email" class="truncate text-zinc-300"></span>
+          <span id="user-email" class="truncate min-w-0 text-zinc-300"></span>
           <button id="logout" class="text-zinc-500 hover:text-zinc-300 shrink-0 ml-2">Sign out</button>
         </div>
       </div>
     </aside>
 
-    <main class="flex-1 flex flex-col min-w-0">
-      <header class="h-14 px-5 border-b border-surface-800 flex items-center justify-between gap-3">
-        <div class="min-w-0">
-          <div class="flex items-center gap-2 min-w-0">
-            <span id="status-dot" class="w-2.5 h-2.5 rounded-full bg-zinc-600 shrink-0"></span>
-            <h2 id="session-title" class="text-sm font-semibold text-white truncate">No session</h2>
-            <button id="repo-badge" type="button" title="Repository information" class="hidden text-[11px] font-mono px-2 py-0.5 rounded bg-surface-800 text-zinc-400 border border-surface-700 hover:text-white hover:border-zinc-500"></button>
-            <span id="cli-badge" class="hidden text-[11px] font-mono px-2 py-0.5 rounded border"></span>
-          </div>
+    <main class="flex-1 flex flex-col min-w-0 min-h-0 w-full">
+      <header class="px-3 py-2 border-b border-surface-800 flex flex-col gap-2 md:min-h-14 md:px-5 md:py-2 md:flex-row md:items-center md:justify-between md:gap-3">
+        <div class="min-w-0 md:flex-1 flex flex-wrap md:flex-nowrap items-center gap-x-2 gap-y-1">
+          <button id="nav-toggle" type="button" class="md:hidden shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-surface-800 border border-surface-700 text-xs text-zinc-200" aria-expanded="false" aria-controls="sidebar">
+            <svg viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+            Sessions
+          </button>
+          <span id="status-dot" class="w-2.5 h-2.5 rounded-full bg-zinc-600 shrink-0"></span>
+          <h2 id="session-title" class="text-sm font-semibold text-white truncate min-w-0 flex-1 basis-24">No session</h2>
+          <button id="repo-badge" type="button" title="Repository information" class="hidden max-w-full md:max-w-[14rem] truncate text-[11px] font-mono px-2 py-0.5 rounded bg-surface-800 text-zinc-400 border border-surface-700 hover:text-white hover:border-zinc-500"></button>
+          <span id="cli-badge" class="hidden shrink-0 text-[11px] font-mono px-2 py-0.5 rounded border"></span>
         </div>
-        <div class="flex items-center gap-2 shrink-0">
-          <select id="model-select" class="bg-surface-900 border border-surface-700 rounded-md text-xs font-mono text-emerald-400 px-2 py-1"></select>
-          <button id="pause-btn" class="px-2.5 py-1.5 text-xs rounded-md bg-surface-800 border border-surface-700">Suspend</button>
-          <button id="archive-btn" title="Archive session" class="hidden p-1.5 rounded-md bg-surface-800 border border-surface-700 text-zinc-300 hover:text-white" type="button"><svg viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7h18M5 7v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V7M9 11h6"/></svg></button>
-          <button id="new-session-btn" class="px-3 py-1.5 text-xs rounded-md bg-emerald-600 hover:bg-emerald-500 text-white">New Session</button>
+        <div id="session-actions" class="flex flex-wrap md:flex-nowrap items-center gap-2 min-w-0">
+          <select id="model-select" class="min-w-0 flex-1 md:flex-none md:max-w-[16rem] bg-surface-900 border border-surface-700 rounded-md text-xs font-mono text-emerald-400 px-2 py-1"></select>
+          <button id="pause-btn" class="shrink-0 px-2.5 py-1.5 text-xs rounded-md bg-surface-800 border border-surface-700">Suspend</button>
+          <button id="archive-btn" title="Archive session" class="hidden shrink-0 p-1.5 rounded-md bg-surface-800 border border-surface-700 text-zinc-300 hover:text-white" type="button"><svg viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7h18M5 7v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V7M9 11h6"/></svg></button>
+          <button id="new-session-btn" class="shrink-0 px-3 py-1.5 text-xs rounded-md bg-emerald-600 hover:bg-emerald-500 text-white whitespace-nowrap"><span class="sm:hidden">New</span><span class="hidden sm:inline">New Session</span></button>
         </div>
       </header>
-      <div class="px-5 py-2 border-b border-surface-800 flex items-center justify-end text-xs">
-        <span id="tmux-label" class="font-mono text-zinc-500"></span>
+      <div class="hidden md:flex px-5 py-2 border-b border-surface-800 items-center justify-end text-xs">
+        <span id="tmux-label" class="font-mono text-zinc-500 truncate"></span>
       </div>
       <div id="toast" class="hidden mx-4 mt-3 px-4 py-2 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs flex items-start gap-3">
-        <p id="toast-text" class="flex-1"></p>
+        <p id="toast-text" class="flex-1 break-words min-w-0"></p>
         <button id="toast-close" type="button" title="Dismiss" class="hidden shrink-0 text-amber-200 hover:text-white">✕</button>
       </div>
-      <div class="flex-1 p-4 min-h-0">
+      <div class="flex-1 p-2 min-h-0 md:p-4">
         <div class="h-full bg-[#0c0c0e] border border-surface-800 rounded-xl overflow-hidden flex flex-col">
           <div class="h-8 px-4 border-b border-surface-800 flex items-center gap-3 text-[11px] font-mono text-zinc-500">
             <span id="cwd-label" class="truncate min-w-0 flex-1">Select a session to attach its tmux pane</span>
@@ -129,7 +201,7 @@
           <div id="terminal-wrap" title="Ctrl+C copies a selection, Ctrl+V pastes into the session, and dropped files are linked" class="flex-1 min-h-0 relative flex flex-col">
             <div id="terminal" class="flex-1 min-h-0"></div>
             <div id="drop-overlay" class="hidden absolute inset-0 z-20 flex items-center justify-center bg-emerald-500/10 border-2 border-dashed border-emerald-400/70 pointer-events-none">
-              <span id="drop-overlay-text" class="rounded-lg bg-surface-900/90 border border-emerald-500/40 px-4 py-2 text-sm text-emerald-200">Drop to link into this session</span>
+              <span id="drop-overlay-text" class="mx-4 text-center rounded-lg bg-surface-900/90 border border-emerald-500/40 px-4 py-2 text-sm text-emerald-200">Drop to link into this session</span>
             </div>
             <div id="terminal-loading" role="status" aria-live="polite" aria-busy="false" class="hidden absolute inset-0 z-10 flex items-center justify-center bg-[#0c0c0e]/80">
               <div class="flex items-center gap-3 rounded-lg border border-surface-700 bg-surface-900 px-4 py-3 shadow-lg">
@@ -248,7 +320,7 @@
       <p id="cli-note" class="text-[11px] text-zinc-500">The prompt is sent to the agent on the default branch. It commits there and pushes. No pull requests. If another session is working, this one waits until that session stops, then starts.</p>
       <textarea id="session-prompt" required rows="6" placeholder="What should the agent do?" class="w-full bg-surface-950 border border-surface-700 rounded-lg px-3 py-2 text-sm"></textarea>
       <select id="session-model" class="w-full bg-surface-950 border border-surface-700 rounded-lg px-3 py-2 text-xs font-mono text-emerald-400"></select>
-      <div class="flex justify-end items-center gap-2"><span class="mr-auto text-[11px] text-zinc-500">Ctrl+Enter to start</span><button type="button" data-close class="px-3 py-1.5 text-xs rounded-lg bg-surface-800">Cancel</button><button id="test-btn" type="button" class="px-4 py-1.5 text-xs rounded-lg bg-surface-800 border border-surface-700">Test</button><button id="launch-btn" class="px-4 py-1.5 text-xs rounded-lg bg-emerald-600 text-white">Start</button></div>
+      <div class="flex flex-wrap justify-end items-center gap-2"><span class="mr-auto text-[11px] text-zinc-500 hidden sm:inline">Ctrl+Enter to start</span><button type="button" data-close class="px-3 py-1.5 text-xs rounded-lg bg-surface-800">Cancel</button><button id="test-btn" type="button" class="px-4 py-1.5 text-xs rounded-lg bg-surface-800 border border-surface-700">Test</button><button id="launch-btn" class="px-4 py-1.5 text-xs rounded-lg bg-emerald-600 text-white">Start</button></div>
     </form>
   </div>
 
@@ -705,8 +777,8 @@
       const cli = document.getElementById("cli-badge");
       cli.textContent = current.agent_cli;
       cli.className = current.agent_cli === "cursor-cli"
-        ? "text-[11px] font-mono px-2 py-0.5 rounded border bg-sky-500/10 text-sky-300 border-sky-500/30"
-        : "text-[11px] font-mono px-2 py-0.5 rounded border bg-emerald-500/10 text-emerald-300 border-emerald-500/30";
+        ? "shrink-0 text-[11px] font-mono px-2 py-0.5 rounded border bg-sky-500/10 text-sky-300 border-sky-500/30"
+        : "shrink-0 text-[11px] font-mono px-2 py-0.5 rounded border bg-emerald-500/10 text-emerald-300 border-emerald-500/30";
       const colors = { working: "bg-emerald-400", waiting: "bg-amber-400", suspended: "bg-zinc-500", finished: "bg-sky-400", error: "bg-red-400" };
       const opening = state.openingId === current.session_id && state.openingPhase !== "waiting";
       dot.className = opening
@@ -1042,14 +1114,47 @@
     }
     function ensureTerm() {
       if (term || !window.Terminal) return;
-      term = new Terminal({ cursorBlink: true, fontFamily: "JetBrains Mono, monospace", fontSize: 13, theme: { background: "#0c0c0e", foreground: "#e4e4e7" } });
+      term = new Terminal({ cursorBlink: true, fontFamily: "JetBrains Mono, monospace", fontSize: phoneLayout() ? 12 : 13, theme: { background: "#0c0c0e", foreground: "#e4e4e7" } });
       fit = new FitAddon.FitAddon();
       term.loadAddon(fit);
       term.open(document.getElementById("terminal"));
       fit.fit();
       bindSessionClipboard(term);
       term.onData((data) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "input", data })); });
-      window.addEventListener("resize", () => { if (!fit) return; fit.fit(); sendResize(); });
+      syncViewport();
+    }
+    function phoneLayout() {
+      return window.matchMedia("(max-width: 767px)").matches;
+    }
+    function setNav(open) {
+      const app = document.getElementById("app-view");
+      const toggle = document.getElementById("nav-toggle");
+      const sidebar = document.getElementById("sidebar");
+      const show = Boolean(open) && phoneLayout();
+      const wasOpen = app.classList.contains("nav-open");
+      app.classList.toggle("nav-open", show);
+      if (toggle) toggle.setAttribute("aria-expanded", show ? "true" : "false");
+      if (!sidebar) return;
+      if (phoneLayout()) sidebar.setAttribute("aria-hidden", show ? "false" : "true");
+      else sidebar.removeAttribute("aria-hidden");
+      if (show && !wasOpen) sidebar.querySelector("#sidebar-tree button, #add-repo-btn")?.focus();
+      else if (!show && wasOpen && toggle && sidebar.contains(document.activeElement)) toggle.focus();
+    }
+    let viewportResizeTimer = 0;
+    function syncViewport() {
+      const vv = window.visualViewport;
+      const height = Math.round(vv ? vv.height : window.innerHeight);
+      document.documentElement.style.setProperty("--app-height", `${Math.max(height, 1)}px`);
+      if (phoneLayout()) window.scrollTo(0, 0);
+      if (!phoneLayout()) setNav(false);
+      requestAnimationFrame(() => {
+        if (!fit || !term) return;
+        const size = phoneLayout() ? 12 : 13;
+        if (term.options.fontSize !== size) term.options.fontSize = size;
+        fit.fit();
+        clearTimeout(viewportResizeTimer);
+        viewportResizeTimer = setTimeout(sendResize, 80);
+      });
     }
     function sendResize() {
       if (ws && ws.readyState === 1 && term) ws.send(JSON.stringify({ type: "resize", cols: term.cols, rows: term.rows }));
@@ -1304,6 +1409,23 @@
       }
     });
     document.getElementById("logout").addEventListener("click", async () => { await api("/auth/logout", { method: "POST", body: {} }); location.href = "/"; });
+    syncViewport();
+    setNav(false);
+    window.addEventListener("resize", syncViewport);
+    window.addEventListener("orientationchange", () => setTimeout(syncViewport, 200));
+    if (window.visualViewport) {
+      visualViewport.addEventListener("resize", syncViewport);
+      visualViewport.addEventListener("scroll", syncViewport);
+    }
+    document.getElementById("nav-toggle").addEventListener("click", () => {
+      setNav(!document.getElementById("app-view").classList.contains("nav-open"));
+    });
+    document.getElementById("nav-backdrop").addEventListener("click", () => setNav(false));
+    document.getElementById("nav-close").addEventListener("click", () => setNav(false));
+    document.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape" || !document.getElementById("app-view").classList.contains("nav-open")) return;
+      setNav(false);
+    });
     document.getElementById("google-login").addEventListener("click", () => {
       if (parseRoute()) sessionStorage.setItem("ca-next", location.pathname);
       else sessionStorage.removeItem("ca-next");
@@ -1344,13 +1466,14 @@
         return;
       }
       const start = event.target.closest("[data-start-repo]");
-      if (start) { openSessionModal(start.dataset.startRepo, start.dataset.startPath || ""); return; }
+      if (start) { setNav(false); openSessionModal(start.dataset.startRepo, start.dataset.startPath || ""); return; }
       const archives = event.target.closest("[data-archives]");
-      if (archives) { openArchiveModal(archives.dataset.archives, archives.dataset.archivePath || ""); return; }
+      if (archives) { setNav(false); openArchiveModal(archives.dataset.archives, archives.dataset.archivePath || ""); return; }
       const info = event.target.closest("[data-repo-info]");
-      if (info) { openRepoInfo(info.dataset.repoInfo, info.dataset.repoPath || ""); return; }
+      if (info) { setNav(false); openRepoInfo(info.dataset.repoInfo, info.dataset.repoPath || ""); return; }
       const button = event.target.closest("[data-session]");
       if (!button) return;
+      setNav(false);
       try {
         await selectSession(button.dataset.session);
       } catch (err) {
@@ -1397,6 +1520,7 @@
       button.closest(".fixed").classList.add("hidden");
     }));
     document.getElementById("open-ai").addEventListener("click", async () => {
+      setNav(false);
       state.providers = await api("/api/providers");
       state.models = (await api("/api/models")).models;
       document.getElementById("region-mantle").value = state.providers.mantle.region || "";
@@ -1411,7 +1535,7 @@
       fillModels(document.getElementById("default-model"), state.providers.default_model, null, false);
       document.getElementById("mcp-url").textContent = state.config.mcp_url;
       const keys = await api("/api/mcp-keys");
-      document.getElementById("mcp-key-list").innerHTML = keys.keys.map((key) => `<div class="flex justify-between gap-2 bg-surface-950 border border-surface-800 rounded-lg px-3 py-2"><span class="font-mono">${esc(key.prefix)}… ${esc(key.label)} ${key.revoked ? "(revoked)" : ""}</span>${key.revoked ? "" : `<button type="button" data-revoke="${esc(key.id)}" class="text-zinc-400">Revoke</button>`}</div>`).join("") || `<p class="text-zinc-500">No keys yet.</p>`;
+      document.getElementById("mcp-key-list").innerHTML = keys.keys.map((key) => `<div class="flex flex-wrap justify-between gap-2 bg-surface-950 border border-surface-800 rounded-lg px-3 py-2"><span class="font-mono break-all">${esc(key.prefix)}… ${esc(key.label)} ${key.revoked ? "(revoked)" : ""}</span>${key.revoked ? "" : `<button type="button" data-revoke="${esc(key.id)}" class="text-zinc-400">Revoke</button>`}</div>`).join("") || `<p class="text-zinc-500">No keys yet.</p>`;
       document.getElementById("ai-modal").classList.remove("hidden");
     });
     document.getElementById("mcp-key-list").addEventListener("click", async (event) => {
@@ -1529,7 +1653,7 @@
     }
     let repoInfoRequest = 0;
     function fact(label, value) {
-      return `<div class="flex justify-between gap-4 py-1.5 border-b border-surface-800"><dt class="text-zinc-500 shrink-0">${esc(label)}</dt><dd class="text-zinc-200 text-right font-mono break-all">${esc(value || "—")}</dd></div>`;
+      return `<div class="flex flex-col gap-0.5 py-1.5 border-b border-surface-800 sm:flex-row sm:justify-between sm:gap-4"><dt class="text-zinc-500 shrink-0">${esc(label)}</dt><dd class="text-zinc-200 sm:text-right font-mono break-all">${esc(value || "—")}</dd></div>`;
     }
     function formatWhen(value) {
       if (!value) return "";
@@ -1544,7 +1668,7 @@
       return status || "—";
     }
     function paintRepoSessions(repo) {
-      const line = (session) => `<div class="flex items-center justify-between gap-3 rounded-lg border border-surface-800 px-3 py-2"><span class="truncate text-zinc-200">${esc(sessionName(session))}</span><span class="shrink-0 font-mono text-[10px] text-zinc-500">${esc(session.agent_cli)} · ${esc(session.state)}</span></div>`;
+      const line = (session) => `<div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg border border-surface-800 px-3 py-2"><span class="truncate min-w-0 text-zinc-200">${esc(sessionName(session))}</span><span class="shrink-0 font-mono text-[10px] text-zinc-500">${esc(session.agent_cli)} · ${esc(session.state)}</span></div>`;
       const activeRows = repo.sessions || [];
       const archived = repo.archived_sessions || [];
       const parts = [];
@@ -1649,8 +1773,8 @@
       document.getElementById("archive-title").textContent = path ? `Archived · ${slug} / ${path}` : `Archived · ${slug}`;
       const rows = node?.archived_sessions || [];
       const focus = parseRoute()?.sessionId || "";
-      list.innerHTML = rows.length ? rows.map((session) => `<div class="flex items-center gap-2 rounded-lg border ${session.session_id === focus ? "border-emerald-500/60 bg-emerald-500/5" : "border-surface-800"} px-3 py-2">
-        <div class="min-w-0 flex-1">
+      list.innerHTML = rows.length ? rows.map((session) => `<div class="flex flex-wrap items-center gap-2 rounded-lg border ${session.session_id === focus ? "border-emerald-500/60 bg-emerald-500/5" : "border-surface-800"} px-3 py-2">
+        <div class="min-w-0 flex-1 basis-40">
           <div class="text-zinc-200 truncate">${esc(sessionName(session))}</div>
           <div class="text-[10px] font-mono text-zinc-500">${esc(session.agent_cli)} · ${esc(session.updated_at || "")}</div>
         </div>
