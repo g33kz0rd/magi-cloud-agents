@@ -23,7 +23,7 @@
   <style>
     ::-webkit-scrollbar { width: 6px; height: 6px; }
     ::-webkit-scrollbar-thumb { background: #2e2e36; border-radius: 3px; }
-    #terminal .xterm { height: 100%; padding: 8px; }
+    #terminal .xterm { height: 100%; padding: 8px; touch-action: none; }
     html, body {
       height: var(--app-height, 100dvh);
       max-height: var(--app-height, 100dvh);
@@ -1112,6 +1112,121 @@
         receiveDrop(event);
       });
     }
+    function xtermHandlesTouchScroll(term) {
+      const tracking = term.modes && term.modes.mouseTrackingMode;
+      if (tracking && tracking !== "none") return false;
+      const active = term.buffer && term.buffer.active;
+      if (active && active.type === "alternate") return false;
+      return true;
+    }
+    function bindTouchScroll(term) {
+      const root = term.element;
+      if (!root || root.dataset.touchScroll) return;
+      root.dataset.touchScroll = "1";
+      const slop = 8;
+      let tracking = false;
+      let scrolling = false;
+      let startX = 0;
+      let startY = 0;
+      let lastY = 0;
+      let pending = 0;
+      let touchId = 0;
+      function ownedTouch(event) {
+        if (!tracking) return null;
+        const touches = event.touches && event.touches.length ? event.touches : event.changedTouches;
+        if (!touches) return null;
+        for (let i = 0; i < touches.length; i++) {
+          if (touches[i].identifier === touchId) return touches[i];
+        }
+        return null;
+      }
+      function rowHeight() {
+        const canvas = root.querySelector(".xterm-screen canvas");
+        const rows = Math.max(term.rows || 1, 1);
+        const measured = canvas && canvas.clientHeight ? canvas.clientHeight / rows : 0;
+        return measured > 0 ? measured : (term.options.fontSize || 13);
+      }
+      function wheelFrom(touch, deltaY) {
+        pending += deltaY;
+        const height = rowHeight();
+        let steps = 0;
+        while (Math.abs(pending) >= height && steps < 48) {
+          const direction = pending > 0 ? 1 : -1;
+          pending -= direction * height;
+          root.dispatchEvent(new WheelEvent("wheel", {
+            deltaY: direction,
+            deltaX: 0,
+            deltaMode: 1,
+            clientX: touch.clientX,
+            clientY: touch.clientY,
+            bubbles: true,
+            cancelable: true,
+          }));
+          steps += 1;
+        }
+      }
+      function tap(touch) {
+        const point = {
+          bubbles: true,
+          cancelable: true,
+          clientX: touch.clientX,
+          clientY: touch.clientY,
+          button: 0,
+          detail: 1,
+        };
+        term.focus();
+        root.dispatchEvent(new MouseEvent("mousedown", { ...point, buttons: 1 }));
+        root.dispatchEvent(new MouseEvent("mouseup", { ...point, buttons: 0 }));
+      }
+      root.addEventListener("touchstart", (event) => {
+        if (xtermHandlesTouchScroll(term) || event.touches.length !== 1) {
+          tracking = false;
+          return;
+        }
+        const touch = event.touches[0];
+        tracking = true;
+        scrolling = false;
+        pending = 0;
+        touchId = touch.identifier;
+        startX = touch.clientX;
+        startY = touch.clientY;
+        lastY = touch.clientY;
+        event.preventDefault();
+        event.stopPropagation();
+      }, { capture: true, passive: false });
+      root.addEventListener("touchmove", (event) => {
+        const touch = ownedTouch(event);
+        if (!touch) return;
+        if (!scrolling) {
+          const dx = touch.clientX - startX;
+          const dy = touch.clientY - startY;
+          if (Math.abs(dx) < slop && Math.abs(dy) < slop) {
+            event.preventDefault();
+            event.stopPropagation();
+            return;
+          }
+          if (Math.abs(dx) > Math.abs(dy)) {
+            tracking = false;
+            return;
+          }
+          scrolling = true;
+          lastY = startY;
+        }
+        wheelFrom(touch, lastY - touch.clientY);
+        lastY = touch.clientY;
+        event.preventDefault();
+        event.stopPropagation();
+      }, { capture: true, passive: false });
+      root.addEventListener("touchend", (event) => {
+        const touch = ownedTouch(event);
+        if (!touch) return;
+        tracking = false;
+        event.preventDefault();
+        event.stopPropagation();
+        if (!scrolling) tap(touch);
+      }, { capture: true, passive: false });
+      root.addEventListener("touchcancel", () => { tracking = false; }, { capture: true, passive: true });
+    }
     function ensureTerm() {
       if (term || !window.Terminal) return;
       term = new Terminal({ cursorBlink: true, fontFamily: "JetBrains Mono, monospace", fontSize: phoneLayout() ? 12 : 13, theme: { background: "#0c0c0e", foreground: "#e4e4e7" } });
@@ -1120,6 +1235,7 @@
       term.open(document.getElementById("terminal"));
       fit.fit();
       bindSessionClipboard(term);
+      bindTouchScroll(term);
       term.onData((data) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "input", data })); });
       syncViewport();
     }
