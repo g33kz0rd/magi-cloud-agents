@@ -83,6 +83,7 @@
         border-color: rgba(52, 211, 153, 0.55);
       }
       #sidebar-tree button { min-height: 2rem; }
+      #plan-usage { min-height: 2.25rem; min-width: 2.25rem; }
       #ai-modal > *,
       #repo-modal > *,
       #repo-info-modal > *,
@@ -113,6 +114,31 @@
       width: min(36rem, calc(100vw - 2rem - env(safe-area-inset-left) - env(safe-area-inset-right)));
       box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
     }
+    .plan-usage-pop {
+      display: none;
+      position: absolute;
+      z-index: 50;
+      right: 0;
+      bottom: calc(100% + 6px);
+      width: 15rem;
+      max-width: calc(100vw - 4rem);
+      padding: 0.75rem;
+      border-radius: 0.5rem;
+      border: 1px solid #2e2e36;
+      background: #09090b;
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
+      text-align: left;
+      line-height: 1.35;
+    }
+    .plan-usage-pop::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 100%;
+      height: 10px;
+    }
+    #plan-usage-wrap.is-open .plan-usage-pop { display: block; }
     @media (prefers-reduced-motion: reduce) {
       .session-spinner { animation: none; }
       #sidebar { transition: none; }
@@ -161,10 +187,29 @@
       </div>
       <div id="sidebar-tree" class="flex-1 overflow-y-auto p-3 space-y-4"></div>
       <div class="p-3 border-t border-surface-800 space-y-3 text-[11px] font-mono text-zinc-400">
-        <button id="open-ai" class="w-full px-3 py-2 rounded-lg bg-surface-850 border border-surface-700 flex items-center justify-between text-xs">
-          <span class="text-zinc-200">API Keys & Models</span>
-          <span id="provider-badge" class="text-emerald-400">0/3</span>
-        </button>
+        <div class="flex items-center gap-2">
+          <button id="open-ai" class="flex-1 min-w-0 px-3 py-2 rounded-lg bg-surface-850 border border-surface-700 flex items-center justify-between text-xs">
+            <span class="text-zinc-200">API Keys & Models</span>
+            <span id="provider-badge" class="text-emerald-400">0/3</span>
+          </button>
+          <div id="plan-usage-wrap" class="relative shrink-0">
+            <button id="plan-usage" type="button" class="inline-flex items-center justify-center h-9 w-9 rounded-lg bg-surface-850 border border-surface-700 text-zinc-300 hover:text-white hover:border-zinc-500" aria-label="Plan usage" aria-expanded="false" aria-controls="plan-usage-pop" aria-describedby="plan-usage-pop">
+              <svg viewBox="0 0 16 16" class="w-4 h-4" fill="none" aria-hidden="true">
+                <circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.5" class="text-zinc-600" />
+                <circle id="plan-usage-ring" cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" transform="rotate(-90 8 8)" stroke-dasharray="0 37.7" class="text-zinc-500" />
+              </svg>
+            </button>
+            <div id="plan-usage-pop" class="plan-usage-pop" role="tooltip">
+              <p id="plan-usage-kicker" class="text-zinc-500">cursor/grok</p>
+              <p id="plan-usage-title" class="text-zinc-100 mt-0.5">Plan usage</p>
+              <p id="plan-usage-meter" class="mt-2 text-emerald-300 hidden"></p>
+              <p id="plan-usage-reset" class="mt-1 text-zinc-300 hidden"></p>
+              <p id="plan-usage-when" class="text-zinc-500 hidden"></p>
+              <p id="plan-usage-payg" class="mt-1 text-zinc-400 hidden"></p>
+              <p id="plan-usage-detail" class="mt-1 text-zinc-500">Checking the cursor/grok plan…</p>
+            </div>
+          </div>
+        </div>
         <div class="flex justify-between"><span>Memory</span><span id="ram-stat">—</span></div>
         <div class="h-1.5 bg-surface-800 rounded-full overflow-hidden"><div id="ram-bar" class="h-full bg-emerald-500/80" style="width:0%"></div></div>
         <div class="flex justify-between"><span id="disk-label">Disk</span><span id="disk-stat">—</span></div>
@@ -349,7 +394,7 @@
   <script src="https://cdn.jsdelivr.net/npm/xterm-addon-fit@0.8.0/lib/xterm-addon-fit.min.js"></script>
   <script>
     const TEST_PROMPT = "test123";
-    const state = { email: "", repos: [], models: [], providers: null, host: null, activeId: localStorage.getItem("ca-session") || "", openingId: "", openingPhase: "", cli: "cursor-cli", config: null };
+    const state = { email: "", repos: [], models: [], providers: null, host: null, usage: null, activeId: localStorage.getItem("ca-session") || "", openingId: "", openingPhase: "", cli: "cursor-cli", config: null };
     let term = null, fit = null, ws = null, connectedId = "", attachId = "", booted = false, reopenView = "";
     let mobileKeyboard = false, mobileKeyboardLock = 0, mobileKeyboardBlur = 0;
     const syncing = new Set();
@@ -825,6 +870,105 @@
       document.getElementById("gh-stat").className = host.gh_authenticated ? "text-emerald-400" : "text-amber-400";
       document.getElementById("opencode-stat").textContent = host.opencode || "missing";
       document.getElementById("cursor-stat").textContent = host.cursor_cli || host.grok || "missing";
+    }
+    function formatPercent(value) {
+      const rounded = Math.round(value * 10) / 10;
+      return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+    }
+    function formatCents(cents) {
+      const sign = cents < 0 ? "-" : "";
+      return `${sign}$${(Math.abs(cents) / 100).toFixed(2)}`;
+    }
+    function countLabel(count, unit) {
+      return `${count} ${unit}${count === 1 ? "" : "s"}`;
+    }
+    function resetLines(iso) {
+      const date = new Date(iso);
+      if (Number.isNaN(date.getTime())) return null;
+      const when = date.toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+      const delta = date.getTime() - Date.now();
+      if (delta <= 0) return { when: `Resets ${when}`, rel: "Reset is due" };
+      const minutes = Math.max(1, Math.round(delta / 60000));
+      const rel = minutes < 60
+        ? `in ${countLabel(minutes, "minute")}`
+        : minutes < 60 * 36
+          ? `in ${countLabel(Math.round(minutes / 60), "hour")}`
+          : `in ${countLabel(Math.round(minutes / (60 * 24)), "day")}`;
+      return { when: `Resets ${when}`, rel };
+    }
+    function setUsageLine(id, text, tone) {
+      const node = document.getElementById(id);
+      const value = text || "";
+      node.textContent = value;
+      node.className = `${tone || ""}${value ? "" : " hidden"}`.trim();
+    }
+    function renderUsage() {
+      const usage = state.usage;
+      const ring = document.getElementById("plan-usage-ring");
+      const button = document.getElementById("plan-usage");
+      const circumference = 2 * Math.PI * 6;
+      const pct = usage && typeof usage.used_percent === "number" ? usage.used_percent : null;
+      const shown = pct == null ? 0 : Math.max(0, Math.min(100, pct));
+      ring.setAttribute("stroke-dasharray", `${(shown / 100) * circumference} ${circumference}`);
+      const tone = pct == null ? "text-zinc-500" : pct >= 90 ? "text-red-400" : pct >= 70 ? "text-amber-400" : "text-emerald-400";
+      ring.setAttribute("class", tone);
+      const reset = usage?.resets_at ? resetLines(usage.resets_at) : null;
+      if (!usage) {
+        button.setAttribute("aria-label", "Plan usage");
+        setUsageLine("plan-usage-title", "Plan usage", "text-zinc-100 mt-0.5");
+        setUsageLine("plan-usage-meter", "", "mt-2 text-emerald-300");
+        setUsageLine("plan-usage-reset", "", "mt-1 text-zinc-300");
+        setUsageLine("plan-usage-when", "", "text-zinc-500");
+        setUsageLine("plan-usage-payg", "", "mt-1 text-zinc-400");
+        setUsageLine("plan-usage-detail", "Checking the cursor/grok plan…", "mt-1 text-zinc-500");
+        return;
+      }
+      const plan = usage.plan || "Plan";
+      const meter = pct == null ? "" : usage.period ? `${formatPercent(pct)}% of the ${usage.period} plan` : `${formatPercent(pct)}% used`;
+      const payg = usage.payg_mode || usage.payg_used_cents != null
+        ? `${usage.payg_mode === "unlimited" ? "On-demand unlimited" : usage.payg_mode ? `On-demand ${usage.payg_mode}` : "On-demand"}${usage.payg_used_cents == null ? "" : ` · ${formatCents(usage.payg_used_cents)}`}`
+        : "";
+      let label = "Plan usage";
+      if (usage.available) {
+        label = pct == null ? `${plan} plan usage` : `${formatPercent(pct)}% of the ${plan} plan`;
+        if (reset) label += `. ${reset.when}`;
+      } else if (usage.detail) label = usage.detail;
+      button.setAttribute("aria-label", label);
+      setUsageLine("plan-usage-title", usage.available ? plan : "Plan usage unavailable", "text-zinc-100 mt-0.5");
+      setUsageLine("plan-usage-meter", meter, `mt-2 ${tone}`);
+      setUsageLine("plan-usage-reset", reset?.when || "", "mt-1 text-zinc-300");
+      setUsageLine("plan-usage-when", reset?.rel || "", "text-zinc-500");
+      setUsageLine("plan-usage-payg", payg, "mt-1 text-zinc-400");
+      setUsageLine("plan-usage-detail", usage.detail || "", usage.available ? "mt-1 text-amber-300" : "mt-1 text-zinc-500");
+    }
+    let usageAt = 0;
+    let usageFlight = null;
+    async function refreshUsage(fresh) {
+      if (!fresh && state.usage && Date.now() - usageAt < 20000) return;
+      if (usageFlight) return usageFlight;
+      usageFlight = api(fresh ? "/api/usage?fresh=1" : "/api/usage").then((data) => {
+        state.usage = data;
+        usageAt = Date.now();
+        renderUsage();
+      }).catch((err) => {
+        state.usage = {
+          available: false,
+          status: "unavailable",
+          plan: null,
+          period: null,
+          used_percent: null,
+          resets_at: null,
+          payg_mode: null,
+          payg_used_cents: null,
+          detail: err.message || "Plan usage could not be loaded",
+          checked_at: new Date().toISOString(),
+        };
+        usageAt = Date.now();
+        renderUsage();
+      }).finally(() => {
+        usageFlight = null;
+      });
+      return usageFlight;
     }
     const CLIP_LIMIT = 1024 * 1024;
     const DROP_LIMIT = 32 * 1024 * 1024;
@@ -1612,6 +1756,8 @@
         if (route?.sessionId) state.activeId = route.sessionId;
         else if (route) state.activeId = "";
         await refresh();
+        refreshUsage(false);
+        setInterval(() => { refreshUsage(false).catch(() => {}); }, 60000);
         setInterval(() => {
           refresh().catch((err) => {
             if (serverAway || err instanceof TypeError) return;
@@ -1768,6 +1914,71 @@
     document.querySelectorAll("[data-close]").forEach((button) => button.addEventListener("click", () => {
       button.closest(".fixed").classList.add("hidden");
     }));
+    let planPinned = false;
+    let planPointer = "mouse";
+    let planTouchAt = 0;
+    function recentTouch() {
+      return Date.now() - planTouchAt < 800;
+    }
+    function paintPlanUsage(open) {
+      document.getElementById("plan-usage-wrap").classList.toggle("is-open", open);
+      document.getElementById("plan-usage").setAttribute("aria-expanded", open ? "true" : "false");
+    }
+    function planUsageOpen() {
+      return document.getElementById("plan-usage-wrap").classList.contains("is-open");
+    }
+    document.getElementById("plan-usage-wrap").addEventListener("pointerdown", (event) => {
+      if (event.pointerType === "mouse" && recentTouch()) return;
+      planPointer = event.pointerType || "mouse";
+      if (planPointer !== "mouse") planTouchAt = Date.now();
+    });
+    document.getElementById("plan-usage-wrap").addEventListener("pointerenter", (event) => {
+      if (event.pointerType !== "mouse" || recentTouch()) return;
+      paintPlanUsage(true);
+      refreshUsage(false);
+    });
+    document.getElementById("plan-usage-wrap").addEventListener("pointerleave", (event) => {
+      if (event.pointerType !== "mouse" || recentTouch()) return;
+      if (!planPinned) paintPlanUsage(false);
+    });
+    document.getElementById("plan-usage").addEventListener("focus", () => {
+      paintPlanUsage(true);
+      refreshUsage(false);
+    });
+    document.getElementById("plan-usage").addEventListener("blur", () => {
+      if (!planPinned) paintPlanUsage(false);
+    });
+    document.getElementById("plan-usage").addEventListener("click", (event) => {
+      event.stopPropagation();
+      const touch = planPointer !== "mouse" || recentTouch();
+      if (!touch) {
+        refreshUsage(true);
+        return;
+      }
+      if (planUsageOpen() && planPinned) {
+        planPinned = false;
+        paintPlanUsage(false);
+        return;
+      }
+      planPinned = true;
+      paintPlanUsage(true);
+      refreshUsage(true);
+    });
+    document.addEventListener("click", (event) => {
+      const wrap = document.getElementById("plan-usage-wrap");
+      if (!wrap || wrap.contains(event.target)) return;
+      planPinned = false;
+      const button = document.getElementById("plan-usage");
+      if (document.activeElement === button) button.blur();
+      paintPlanUsage(false);
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape") return;
+      planPinned = false;
+      const button = document.getElementById("plan-usage");
+      if (document.activeElement === button) button.blur();
+      paintPlanUsage(false);
+    });
     document.getElementById("open-ai").addEventListener("click", async () => {
       setNav(false);
       state.providers = await api("/api/providers");

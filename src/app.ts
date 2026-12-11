@@ -30,6 +30,7 @@ import { attachPty } from "./pty.js";
 import { githubRepos, listRepos, queueClone, repoInfo, repoStatus, syncRepo, updateRepoTargets } from "./repos.js";
 import { archiveSession, attachSession, changeModel, createSession, executePlan, resumeSession, sessionDropDir, sessionInfo, suspendSession } from "./sessions.js";
 import { MAX_UPLOAD_BYTES, prepareUploadFile } from "./uploads.js";
+import { planUsage } from "./usage.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const indexHtml = path.join(root, "public", "index.html");
@@ -176,6 +177,15 @@ export async function buildApp() {
   app.get("/api/host", async (_request, reply) => {
     try {
       return await hostInfo();
+    } catch (err) {
+      sendError(reply, err, app.log);
+    }
+  });
+
+  app.get("/api/usage", async (request, reply) => {
+    try {
+      const fresh = (request.query as { fresh?: string }).fresh === "1";
+      return await planUsage({ fresh });
     } catch (err) {
       sendError(reply, err, app.log);
     }
