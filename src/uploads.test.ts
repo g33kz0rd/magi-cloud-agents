@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { chooseUploadRoot, dropDirectory, prepareUploadFile, resolveUploadRoot, safeRelative } from "./uploads.js";
+import { chooseUploadRoot, discardStage, dropDirectory, listUploadFiles, moveStagedUploads, newUploadToken, prepareUploadFile, promptWithFiles, resolveUploadRoot, safeRelative, saveStagedUpload, stageDirectory } from "./uploads.js";
 
 test("safeRelative keeps ordinary files and nested drops", () => {
   assert.equal(safeRelative("notes.txt"), "notes.txt");
@@ -70,5 +70,47 @@ test("prepareUploadFile writes inside the session and skips a symlink escape", (
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
+  }
+});
+
+test("staged uploads move into the session drop directory and join the prompt", () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "stage-"));
+  const dest = fs.mkdtempSync(path.join(os.tmpdir(), "stage-dest-"));
+  try {
+    const token = newUploadToken();
+    assert.equal(stageDirectory(temp, token), path.join(temp, "cloud-agent-uploads", token));
+    assert.equal(stageDirectory(temp, "../upl_aaaaaaaaaaaaaaaa"), null);
+    assert.equal(stageDirectory(temp, "upl_short"), null);
+
+    const first = saveStagedUpload(temp, token, "notes/a.txt", Buffer.from("one"));
+    const second = saveStagedUpload(temp, token, "notes/a.txt", Buffer.from("two"));
+    assert.equal(first.name, "notes/a.txt");
+    assert.equal(second.name, "notes/a-1.txt");
+    assert.deepEqual(listUploadFiles(stageDirectory(temp, token)!), ["notes/a-1.txt", "notes/a.txt"]);
+
+    const stage = stageDirectory(temp, token)!;
+    fs.mkdirSync(path.join(dest, "notes"));
+    fs.writeFileSync(path.join(dest, "notes", "a.txt"), "already");
+    fs.symlinkSync(path.join(dest, "missing"), path.join(stage, "escape"));
+    const moved = moveStagedUploads(stage, dest);
+    assert.equal(fs.existsSync(stage), false);
+    const realDest = fs.realpathSync(dest);
+    assert.deepEqual(
+      moved.map((file) => path.relative(realDest, file)).sort(),
+      ["notes/a-1.txt", "notes/a-2.txt"],
+    );
+    assert.equal(fs.readFileSync(path.join(dest, "notes", "a.txt"), "utf8"), "already");
+    assert.equal(fs.readFileSync(path.join(dest, "notes", "a-1.txt"), "utf8"), "two");
+    assert.equal(fs.readFileSync(path.join(dest, "notes", "a-2.txt"), "utf8"), "one");
+    assert.equal(fs.existsSync(path.join(dest, "escape")), false);
+
+    assert.equal(promptWithFiles("do the thing", moved), `do the thing\n\nAttached files:\n${moved.join("\n")}`);
+    assert.equal(promptWithFiles("do the thing", []), "do the thing");
+    assert.throws(() => saveStagedUpload(temp, "nope", "a.txt", Buffer.from("x")), /Invalid upload/);
+    discardStage(temp, token);
+    assert.equal(fs.existsSync(stageDirectory(temp, token)!), false);
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+    fs.rmSync(dest, { recursive: true, force: true });
   }
 });

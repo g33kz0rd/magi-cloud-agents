@@ -1,8 +1,12 @@
+import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { parseRepo } from "./classify.js";
 
 export const MAX_UPLOAD_BYTES = 32 * 1024 * 1024;
+export const MAX_UPLOAD_FILES = 200;
+
+const UPLOAD_TOKEN = /^upl_[0-9a-f]{16}$/;
 
 /** A relative upload path made only of safe segments, or null. */
 export function safeRelative(name: string): string | null {
@@ -109,4 +113,113 @@ export function prepareUploadFile(root: string, relativeName: string, exists: (c
   const finalPath = sparePath(leaf, exists);
   if (path.dirname(finalPath) !== current) return null;
   return finalPath;
+}
+
+/** Token for files chosen on the new-session form, before a session id exists. */
+export function newUploadToken(): string {
+  return `upl_${randomBytes(8).toString("hex")}`;
+}
+
+/** Temp folder `<temp>/cloud-agent-uploads/<token>` for files attached before start. */
+export function stageDirectory(tempRoot: string, token: string): string | null {
+  if (!UPLOAD_TOKEN.test(token)) return null;
+  return path.join(path.resolve(tempRoot), "cloud-agent-uploads", token);
+}
+
+/** Relative paths of regular files under a staging or drop directory. Symlinks are skipped. */
+export function listUploadFiles(dir: string): string[] {
+  let root: string;
+  try {
+    root = fs.realpathSync(dir);
+  } catch {
+    return [];
+  }
+  const found: string[] = [];
+  const walk = (current: string): void => {
+    let names: string[];
+    try {
+      names = fs.readdirSync(current);
+    } catch {
+      return;
+    }
+    for (const name of names) {
+      const full = path.join(current, name);
+      let listed: fs.Stats;
+      try {
+        listed = fs.lstatSync(full);
+      } catch {
+        continue;
+      }
+      if (listed.isSymbolicLink()) continue;
+      if (listed.isDirectory()) {
+        walk(full);
+        continue;
+      }
+      if (!listed.isFile()) continue;
+      const relative = path.relative(root, full).split(path.sep).join("/");
+      if (safeRelative(relative) !== relative) continue;
+      found.push(relative);
+    }
+  };
+  walk(root);
+  found.sort();
+  return found;
+}
+
+/** Write one file into a staging directory. The caller supplies a token from newUploadToken. */
+export function saveStagedUpload(tempRoot: string, token: string, relativeName: string, bytes: Buffer): { token: string; name: string } {
+  if (bytes.length > MAX_UPLOAD_BYTES) throw new Error("File is larger than 32 MB");
+  const root = stageDirectory(tempRoot, token);
+  if (!root) throw new Error("Invalid upload");
+  fs.mkdirSync(root, { recursive: true, mode: 0o700 });
+  const dest = prepareUploadFile(root, relativeName, (candidate) => fs.existsSync(candidate));
+  if (!dest) throw new Error("Invalid file name");
+  fs.writeFileSync(dest, bytes, { mode: 0o644 });
+  if (listUploadFiles(root).length > MAX_UPLOAD_FILES) {
+    fs.rmSync(dest, { force: true });
+    throw new Error("Attach at most 200 files");
+  }
+  const saved = path.relative(fs.realpathSync(root), dest).split(path.sep).join("/");
+  return { token, name: saved };
+}
+
+export function discardStage(tempRoot: string, token: string): void {
+  const dir = stageDirectory(tempRoot, token);
+  if (!dir) throw new Error("Invalid upload");
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
+function relocate(src: string, dest: string): void {
+  try {
+    fs.renameSync(src, dest);
+  } catch (err) {
+    const code = err && typeof err === "object" && "code" in err ? String((err as { code?: string }).code) : "";
+    if (code !== "EXDEV") throw err;
+    fs.copyFileSync(src, dest);
+    fs.rmSync(src, { force: true });
+  }
+}
+
+/** Move staged files into the session drop directory and remove the staging folder. */
+export function moveStagedUploads(stageDir: string, destRoot: string): string[] {
+  const stage = fs.realpathSync(stageDir);
+  const saved: string[] = [];
+  for (const relative of listUploadFiles(stage)) {
+    const src = path.join(stage, ...relative.split("/"));
+    const dest = prepareUploadFile(destRoot, relative, (candidate) => fs.existsSync(candidate));
+    if (!dest) throw new Error("Invalid file name");
+    relocate(src, dest);
+    saved.push(dest);
+  }
+  fs.rmSync(stage, { recursive: true, force: true });
+  return saved;
+}
+
+/** Append saved file paths so the agent receives them with the opening prompt. */
+export function promptWithFiles(prompt: string, paths: string[]): string {
+  const files = paths.map((item) => item.trim()).filter(Boolean);
+  if (!files.length) return prompt;
+  const body = prompt.trim();
+  const list = `Attached files:\n${files.join("\n")}`;
+  return body ? `${body}\n\n${list}` : list;
 }

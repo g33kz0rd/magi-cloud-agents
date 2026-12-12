@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import cookie from "@fastify/cookie";
@@ -29,7 +30,7 @@ import { parseAppPath } from "./page-path.js";
 import { attachPty } from "./pty.js";
 import { githubRepos, listRepos, queueClone, repoInfo, repoStatus, syncRepo, updateRepoTargets } from "./repos.js";
 import { archiveSession, attachSession, changeModel, createSession, executePlan, resumeSession, sessionDropDir, sessionInfo, suspendSession } from "./sessions.js";
-import { MAX_UPLOAD_BYTES, prepareUploadFile } from "./uploads.js";
+import { discardStage, MAX_UPLOAD_BYTES, newUploadToken, prepareUploadFile, saveStagedUpload } from "./uploads.js";
 import { planUsage } from "./usage.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -347,6 +348,40 @@ export async function buildApp() {
 
   app.get("/api/sessions/:id/pty", { websocket: true }, (socket, request) => {
     attachPty(socket, request);
+  });
+
+  app.post("/api/uploads", { bodyLimit: MAX_UPLOAD_BYTES }, async (request, reply) => {
+    try {
+      const query = request.query as { name?: string; token?: string };
+      const name = typeof query.name === "string" ? query.name : "";
+      if (!name.trim()) throw new HttpError(400, "File name is required");
+      const bytes = Buffer.isBuffer(request.body) ? request.body : Buffer.alloc(0);
+      let token = typeof query.token === "string" ? query.token.trim() : "";
+      if (!token) token = newUploadToken();
+      const saved = saveStagedUpload(os.tmpdir(), token, name, bytes);
+      return { ok: true, token: saved.token, name: saved.name };
+    } catch (err) {
+      if (err instanceof Error && !(err instanceof HttpError)) {
+        const status = err.message.includes("32 MB") ? 413 : 400;
+        sendError(reply, new HttpError(status, err.message), request.log);
+        return;
+      }
+      sendError(reply, err, request.log);
+    }
+  });
+
+  app.delete("/api/uploads", async (request, reply) => {
+    try {
+      const token = ((request.query as { token?: string }).token || "").trim();
+      try {
+        discardStage(os.tmpdir(), token);
+      } catch {
+        throw new HttpError(400, "Invalid upload");
+      }
+      return { ok: true };
+    } catch (err) {
+      sendError(reply, err, request.log);
+    }
   });
 
   app.post("/api/sessions/:id/files", { bodyLimit: MAX_UPLOAD_BYTES }, async (request, reply) => {

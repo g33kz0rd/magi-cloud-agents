@@ -380,6 +380,16 @@
       </div>
       <p id="cli-note" class="text-[11px] text-zinc-500">The prompt is sent to the agent on the default branch. It commits there and pushes. No pull requests. If another session is working, this one waits until that session stops, then starts.</p>
       <textarea id="session-prompt" required rows="6" placeholder="What should the agent do?" class="w-full bg-surface-950 border border-surface-700 rounded-lg px-3 py-2 text-sm"></textarea>
+      <div id="session-drop" class="rounded-lg border border-dashed border-surface-700 bg-surface-950 px-3 py-3 text-xs text-zinc-400">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span>Drop files here, or <button type="button" id="session-file-btn" class="text-emerald-300 hover:text-emerald-200">choose files</button> or <button type="button" id="session-folder-btn" class="text-emerald-300 hover:text-emerald-200">a folder</button></span>
+          <span id="session-file-count" class="text-zinc-500"></span>
+        </div>
+        <p class="mt-1 text-[11px] text-zinc-500">They are saved and sent with the prompt when the session starts.</p>
+        <ul id="session-file-list" class="mt-2 max-h-28 space-y-1 overflow-y-auto hidden"></ul>
+      </div>
+      <input id="session-file-input" type="file" multiple class="hidden" />
+      <input id="session-folder-input" type="file" multiple webkitdirectory class="hidden" />
       <select id="session-model" class="w-full bg-surface-950 border border-surface-700 rounded-lg px-3 py-2 text-xs font-mono text-emerald-400"></select>
       <div class="flex flex-wrap justify-end items-center gap-2"><span class="mr-auto text-[11px] text-zinc-500 hidden sm:inline">Ctrl+Enter to start</span><button type="button" data-close class="px-3 py-1.5 text-xs rounded-lg bg-surface-800">Cancel</button><button id="test-btn" type="button" class="px-4 py-1.5 text-xs rounded-lg bg-surface-800 border border-surface-700">Test</button><button id="launch-btn" class="px-4 py-1.5 text-xs rounded-lg bg-emerald-600 text-white">Start</button></div>
     </form>
@@ -396,6 +406,8 @@
     const TEST_PROMPT = "test123";
     const state = { email: "", repos: [], models: [], providers: null, host: null, usage: null, activeId: localStorage.getItem("ca-session") || "", openingId: "", openingPhase: "", cli: "cursor-cli", config: null };
     let term = null, fit = null, ws = null, connectedId = "", attachId = "", booted = false, reopenView = "";
+    let sessionFiles = [];
+    let launchingSession = false;
     let mobileKeyboard = false, mobileKeyboardLock = 0, mobileKeyboardBlur = 0;
     const syncing = new Set();
     function loadCollapsed() {
@@ -1268,6 +1280,8 @@
         event.preventDefault();
         if (wrap.contains(event.target)) return;
         hideDropOverlay();
+        const modal = document.getElementById("session-modal");
+        if (modal && !modal.classList.contains("hidden")) return;
         if (draggingFiles(event)) toast("Drop files on the session terminal");
       });
       wrap.addEventListener("dragenter", (event) => {
@@ -1288,6 +1302,138 @@
         event.stopPropagation();
         hideDropOverlay();
         receiveDrop(event);
+      });
+    }
+    function formatBytes(size) {
+      if (size < 1024) return `${size} B`;
+      if (size < 1024 * 1024) return `${Math.round(size / 1024)} KB`;
+      return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+    }
+    function renderSessionFiles() {
+      const list = document.getElementById("session-file-list");
+      const count = document.getElementById("session-file-count");
+      if (!list || !count) return;
+      count.textContent = sessionFiles.length ? `${sessionFiles.length} attached` : "";
+      list.classList.toggle("hidden", sessionFiles.length === 0);
+      list.innerHTML = sessionFiles.map((item, index) => `<li class="flex items-center gap-2 rounded-md bg-surface-900 px-2 py-1">
+        <span class="min-w-0 flex-1 truncate font-mono text-[11px] text-zinc-200" title="${esc(item.relative)}">${esc(item.relative)}</span>
+        <span class="shrink-0 text-[10px] text-zinc-500">${esc(formatBytes(item.file.size))}</span>
+        <button type="button" data-remove-file="${index}" class="shrink-0 text-zinc-500 hover:text-white" title="Remove">✕</button>
+      </li>`).join("");
+    }
+    function addSessionFiles(dropped) {
+      const room = DROP_COUNT - sessionFiles.length;
+      if (room <= 0) {
+        toast("Attach at most 200 files");
+        return;
+      }
+      const batch = dropped.slice(0, room);
+      if (dropped.length > room) toast("Only the first 200 files can be attached");
+      let skipped = 0;
+      for (const item of batch) {
+        if (item.file.size > DROP_LIMIT) {
+          skipped += 1;
+          continue;
+        }
+        sessionFiles.push(item);
+      }
+      if (skipped) toast(skipped === 1 ? "That file is larger than 32 MB" : `${skipped} files are larger than 32 MB`);
+      renderSessionFiles();
+    }
+    function chosenFiles(list) {
+      return [...list].map((file) => ({ file, relative: file.webkitRelativePath || file.name }));
+    }
+    function discardUpload(token) {
+      fetch(`/api/uploads?token=${encodeURIComponent(token)}`, { method: "DELETE", credentials: "same-origin" }).catch(() => {});
+    }
+    async function uploadStagedFile(token, file, relative) {
+      const query = new URLSearchParams({ name: relative });
+      if (token) query.set("token", token);
+      const res = await fetch(`/api/uploads?${query}`, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "content-type": "application/octet-stream" },
+        body: file,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Could not save that file");
+      if (!data.token) throw new Error("Could not save that file");
+      return data;
+    }
+    async function uploadSessionAttachments(dropped, onToken) {
+      const batch = dropped.slice(0, DROP_COUNT);
+      let token = "";
+      for (let i = 0; i < batch.length; i += 1) {
+        const item = batch[i];
+        const hint = document.getElementById("session-file-count");
+        if (hint) hint.textContent = batch.length === 1 ? `Uploading ${item.relative}…` : `Uploading ${i + 1} of ${batch.length}…`;
+        const data = await uploadStagedFile(token, item.file, item.relative);
+        token = data.token;
+        onToken(token);
+      }
+      if (!token) throw new Error("Attach at least one file");
+      return token;
+    }
+    function bindSessionAttach() {
+      const modal = document.getElementById("session-modal");
+      const zone = document.getElementById("session-drop");
+      const input = document.getElementById("session-file-input");
+      const folder = document.getElementById("session-folder-input");
+      if (!modal || !zone || !input || !folder || modal.dataset.attachBound) return;
+      modal.dataset.attachBound = "1";
+      const highlight = ["border-emerald-400/70", "bg-emerald-500/10"];
+      document.getElementById("session-file-btn").addEventListener("click", () => input.click());
+      document.getElementById("session-folder-btn").addEventListener("click", () => folder.click());
+      input.addEventListener("change", () => {
+        const files = chosenFiles(input.files || []);
+        input.value = "";
+        if (files.length) addSessionFiles(files);
+      });
+      folder.addEventListener("change", () => {
+        const files = chosenFiles(folder.files || []);
+        folder.value = "";
+        if (files.length) addSessionFiles(files);
+      });
+      document.getElementById("session-file-list").addEventListener("click", (event) => {
+        const button = event.target.closest("[data-remove-file]");
+        if (!button) return;
+        const index = Number(button.dataset.removeFile);
+        if (!Number.isInteger(index)) return;
+        sessionFiles.splice(index, 1);
+        renderSessionFiles();
+      });
+      document.getElementById("session-prompt").addEventListener("paste", (event) => {
+        const transfer = event.clipboardData;
+        const files = transfer && transfer.files ? [...transfer.files] : [];
+        if (!files.length) return;
+        event.preventDefault();
+        addSessionFiles(files.map((file) => ({ file, relative: file.name })));
+      });
+      modal.addEventListener("dragenter", (event) => {
+        if (!draggingFiles(event)) return;
+        event.preventDefault();
+        zone.classList.add(...highlight);
+      });
+      modal.addEventListener("dragover", (event) => {
+        if (!draggingFiles(event)) return;
+        event.preventDefault();
+        if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+      });
+      modal.addEventListener("dragleave", (event) => {
+        if (event.relatedTarget && modal.contains(event.relatedTarget)) return;
+        zone.classList.remove(...highlight);
+      });
+      modal.addEventListener("drop", async (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        zone.classList.remove(...highlight);
+        if (!draggingFiles(event)) return;
+        try {
+          const dropped = await collectDroppedFiles(event.dataTransfer);
+          if (dropped.length) addSessionFiles(dropped);
+        } catch {
+          toast("Could not read the dropped files");
+        }
       });
     }
     function xtermHandlesTouchScroll(term) {
@@ -1717,6 +1863,7 @@
     }
     async function boot() {
       bindSessionDrop();
+      bindSessionAttach();
       paintVersion(APP_VERSION);
       loadVersion();
       const params = new URLSearchParams(location.search);
@@ -2108,6 +2255,8 @@
       paintCli();
       fillModels(document.getElementById("session-model"), state.providers?.default_model || "", state.cli, true);
       document.getElementById("session-prompt").value = "";
+      sessionFiles = [];
+      renderSessionFiles();
       document.getElementById("session-modal").classList.remove("hidden");
       paintSessionLock();
     }
@@ -2278,21 +2427,42 @@
     }
     document.getElementById("session-repo").addEventListener("change", paintSessionLock);
     async function launchSession(prompt) {
-      const selected = selectedSessionTarget();
-      const body = {
-        repo: selected?.slug || document.getElementById("session-repo").value,
-        agent_cli: state.cli,
-        model: document.getElementById("session-model").value,
-        prompt,
-      };
-      if (selected?.workdir) body.workdir = selected.workdir;
-      const created = await api("/api/sessions", { method: "POST", body });
-      state.activeId = created.session_id;
-      localStorage.setItem("ca-session", state.activeId);
-      if (created.queued) toast("Waiting for the other session to stop working.");
-      if (created.suspended?.length) toast(`Suspended ${created.suspended.join(", ")}.`);
-      document.getElementById("session-modal").classList.add("hidden");
-      await selectSession(state.activeId);
+      if (launchingSession) return;
+      launchingSession = true;
+      const launch = document.getElementById("launch-btn");
+      const test = document.getElementById("test-btn");
+      launch.disabled = true;
+      test.disabled = true;
+      let token = "";
+      try {
+        if (sessionFiles.length) token = await uploadSessionAttachments(sessionFiles, (next) => { token = next; });
+        const selected = selectedSessionTarget();
+        const body = {
+          repo: selected?.slug || document.getElementById("session-repo").value,
+          agent_cli: state.cli,
+          model: document.getElementById("session-model").value,
+          prompt,
+        };
+        if (selected?.workdir) body.workdir = selected.workdir;
+        if (token) body.upload_token = token;
+        const created = await api("/api/sessions", { method: "POST", body });
+        token = "";
+        sessionFiles = [];
+        renderSessionFiles();
+        state.activeId = created.session_id;
+        localStorage.setItem("ca-session", state.activeId);
+        if (created.queued) toast("Waiting for the other session to stop working.");
+        if (created.suspended?.length) toast(`Suspended ${created.suspended.join(", ")}.`);
+        document.getElementById("session-modal").classList.add("hidden");
+        await selectSession(state.activeId);
+      } finally {
+        if (token) discardUpload(token);
+        launchingSession = false;
+        launch.disabled = false;
+        test.disabled = false;
+        paintSessionLock();
+        if (sessionFiles.length) renderSessionFiles();
+      }
     }
     document.getElementById("test-btn").addEventListener("click", async () => {
       document.getElementById("session-prompt").value = TEST_PROMPT;

@@ -15,7 +15,7 @@ import { assertModelAllowed, defaultAgent, defaultModel, providerEnv, resolveCat
 import { findRepo, type RepoRow } from "./repos.js";
 import { pendingPromptReady, sessionLost } from "./tmux-host.js";
 import { capturePane, isPaneStopped, paneState, sendKeys, shellQuote, signalPane, tmuxHas, tmuxHostUp, tmuxKill, tmuxNew, tmuxPersist } from "./tmux.js";
-import { dropDirectory } from "./uploads.js";
+import { dropDirectory, moveStagedUploads, promptWithFiles, stageDirectory } from "./uploads.js";
 
 export interface SessionRow {
   id: string;
@@ -44,6 +44,7 @@ export interface StartInput {
   plan_md?: string | null;
   mockup_html?: string | null;
   prompt?: string | null;
+  upload_token?: string | null;
 }
 
 let poller: NodeJS.Timeout | null = null;
@@ -108,6 +109,10 @@ async function startSession(
   const branch = await defaultBranchName(place.dir);
   if (!validBranch(branch)) throw new HttpError(400, "Invalid branch name");
   return withGate(async () => {
+    let prompt = kind.mode === "prompt" ? kind.prompt : "";
+    if (kind.mode === "prompt" && input.upload_token?.trim()) {
+      prompt = promptWithFiles(prompt, takeUploads(repo.slug, id, input.upload_token));
+    }
     const running =
       kind.mode === "prompt"
         ? (db()
@@ -144,13 +149,13 @@ async function startSession(
       ignorePlanDir(place.dir);
       const dir = path.join(config().dataDir, "sessions", id);
       fs.mkdirSync(dir, { recursive: true });
-      fs.writeFileSync(path.join(dir, "prompt.txt"), kind.prompt, { mode: 0o600 });
+      fs.writeFileSync(path.join(dir, "prompt.txt"), prompt, { mode: 0o600 });
       return { session_id: id, branch, agent_cli: cli, suspended, queued: true };
     }
     try {
       if (kind.mode === "plan") writePlan(place.dir, input.plan_md || "", input.mockup_html || "");
       else ignorePlanDir(place.dir);
-      await launch(repo, id, branch, cli, model, kind.mode === "plan", kind.mode === "prompt" ? kind.prompt : "", {
+      await launch(repo, id, branch, cli, model, kind.mode === "plan", kind.mode === "prompt" ? prompt : "", {
         id: agentSessionId,
         reattach: false,
       }, place.dir);
@@ -516,6 +521,35 @@ export function requireSession(id: string): SessionRow {
   const row = db().prepare("SELECT * FROM agent_sessions WHERE id = ?").get(id) as SessionRow | undefined;
   if (!row) throw new HttpError(404, "Session not found");
   return row;
+}
+
+/** Move files staged on the new-session form into this session's drop directory. */
+function takeUploads(slug: string, id: string, token: string): string[] {
+  const stage = stageDirectory(os.tmpdir(), token.trim());
+  if (!stage) throw new HttpError(400, "Invalid upload");
+  const claimed = `${stage}.claimed`;
+  try {
+    fs.renameSync(stage, claimed);
+  } catch {
+    throw new HttpError(400, "Those attached files are no longer available");
+  }
+  const drop = dropDirectory(os.tmpdir(), slug, id);
+  if (!drop) {
+    fs.rmSync(claimed, { recursive: true, force: true });
+    throw new HttpError(409, "That session has no repository");
+  }
+  try {
+    fs.mkdirSync(drop, { recursive: true, mode: 0o755 });
+    const paths = moveStagedUploads(claimed, drop);
+    if (!paths.length) throw new HttpError(400, "Attach at least one file");
+    return paths;
+  } catch (err) {
+    fs.rmSync(claimed, { recursive: true, force: true });
+    fs.rmSync(path.dirname(drop), { recursive: true, force: true });
+    if (err instanceof HttpError) throw err;
+    const message = err instanceof Error ? err.message : "Could not attach those files";
+    throw new HttpError(400, message);
+  }
 }
 
 /** Temp folder that receives files dropped onto this session. */
