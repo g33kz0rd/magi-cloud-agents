@@ -143,6 +143,8 @@
       .session-spinner { animation: none; }
       #sidebar { transition: none; }
     }
+    #session-search::-webkit-search-cancel-button,
+    #session-search::-webkit-search-decoration { display: none; }
   </style>
 </head>
 <body class="bg-surface-950 text-zinc-200 font-sans antialiased overflow-hidden">
@@ -183,6 +185,13 @@
             <svg viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
           </button>
           <button id="add-repo-btn" class="px-2 py-1 rounded-md bg-surface-800 hover:bg-surface-700 text-zinc-300 text-xs">+ Repo</button>
+        </div>
+      </div>
+      <div class="px-3 pt-3 pb-1 shrink-0">
+        <div class="relative">
+          <svg viewBox="0 0 24 24" class="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-zinc-500 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input id="session-search" type="text" role="searchbox" placeholder="Search sessions" autocomplete="off" spellcheck="false" aria-label="Search sessions" aria-controls="sidebar-tree" class="w-full bg-surface-950 border border-surface-700 rounded-lg pl-8 pr-7 py-1.5 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-emerald-500" />
+          <button id="session-search-clear" type="button" class="hidden absolute right-1 top-1/2 -translate-y-1/2 p-1 text-zinc-500 hover:text-white" aria-label="Clear search">✕</button>
         </div>
       </div>
       <div id="sidebar-tree" class="flex-1 overflow-y-auto p-3 space-y-4"></div>
@@ -233,6 +242,9 @@
           </button>
           <span id="status-dot" class="w-2.5 h-2.5 rounded-full bg-zinc-600 shrink-0"></span>
           <h2 id="session-title" class="text-sm font-semibold text-white truncate min-w-0 flex-1 basis-24">No session</h2>
+          <button id="rename-session" type="button" title="Rename session" aria-label="Rename session" class="hidden shrink-0 p-1 rounded-md text-zinc-500 hover:text-white hover:bg-surface-800">
+            <svg viewBox="0 0 24 24" class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+          </button>
           <button id="repo-badge" type="button" title="Repository information" class="hidden max-w-full md:max-w-[14rem] truncate text-[11px] font-mono px-2 py-0.5 rounded bg-surface-800 text-zinc-400 border border-surface-700 hover:text-white hover:border-zinc-500"></button>
           <span id="cli-badge" class="hidden shrink-0 text-[11px] font-mono px-2 py-0.5 rounded border"></span>
         </div>
@@ -373,6 +385,7 @@
     <form id="session-form" class="bg-surface-900 border border-surface-700 rounded-xl max-w-lg w-full p-6 space-y-3 max-h-[90vh] overflow-y-auto">
       <div class="flex justify-between"><h3 class="text-white font-semibold">New session</h3><button type="button" data-close class="text-zinc-400">✕</button></div>
       <select id="session-repo" class="w-full bg-surface-950 border border-surface-700 rounded-lg px-3 py-2 text-sm"></select>
+      <input id="session-name" type="text" maxlength="120" autocomplete="off" placeholder="Session name (optional)" aria-label="Session name" class="w-full bg-surface-950 border border-surface-700 rounded-lg px-3 py-2 text-sm" />
       <p id="lock-warning" class="hidden text-xs text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-lg p-3"></p>
       <div class="grid grid-cols-2 gap-2">
         <button type="button" id="pick-opencode" class="py-2 rounded-md text-xs font-mono border">opencode</button>
@@ -404,7 +417,11 @@
   <script src="https://cdn.jsdelivr.net/npm/xterm-addon-fit@0.8.0/lib/xterm-addon-fit.min.js"></script>
   <script>
     const TEST_PROMPT = "test123";
-    const state = { email: "", repos: [], models: [], providers: null, host: null, usage: null, activeId: localStorage.getItem("ca-session") || "", openingId: "", openingPhase: "", cli: "cursor-cli", config: null };
+    const state = { email: "", repos: [], models: [], providers: null, host: null, usage: null, activeId: localStorage.getItem("ca-session") || "", openingId: "", openingPhase: "", cli: "cursor-cli", config: null, renaming: null };
+    let renameRedraw = false;
+    let renameCancel = false;
+    let renameBusy = false;
+    let renameEpoch = 0;
     let term = null, fit = null, ws = null, connectedId = "", attachId = "", booted = false, reopenView = "";
     let sessionFiles = [];
     let launchingSession = false;
@@ -741,7 +758,120 @@
       document.getElementById("login-view").classList.toggle("hidden", show);
       document.getElementById("app-view").classList.toggle("hidden", !show);
     }
+    function sessionQuery() {
+      return document.getElementById("session-search")?.value.trim() || "";
+    }
+    function textMatches(query, parts) {
+      const words = String(query || "").toLowerCase().split(/\s+/).filter(Boolean);
+      if (!words.length) return false;
+      const hay = parts.map((part) => String(part || "")).join("\n").toLowerCase();
+      return words.every((word) => hay.includes(word));
+    }
+    function captureRename() {
+      const input = document.getElementById("rename-input");
+      if (!input || !state.renaming) return;
+      state.renaming.draft = input.value;
+      state.renaming.focused = document.activeElement === input;
+      state.renaming.sel = [input.selectionStart, input.selectionEnd];
+    }
+    function restoreRename() {
+      const input = document.getElementById("rename-input");
+      if (!input || !state.renaming?.focused) return;
+      input.focus({ preventScroll: true });
+      if (state.renaming.selectAll) {
+        input.select();
+        state.renaming.selectAll = false;
+        state.renaming.sel = [input.selectionStart, input.selectionEnd];
+        return;
+      }
+      if (state.renaming.sel) input.setSelectionRange(state.renaming.sel[0], state.renaming.sel[1]);
+    }
+    function renameField(session, tone) {
+      return `<input id="rename-input" data-rename-id="${esc(session.session_id)}" value="${esc(state.renaming.draft)}" maxlength="120" autocomplete="off" aria-label="Session name" class="w-full min-w-0 bg-surface-950 border border-emerald-500/60 rounded px-1.5 py-0.5 text-white ${tone}" />`;
+    }
+    function beginRename(id, where) {
+      const known = findSessionRecord(id);
+      if (!known) return;
+      renameEpoch += 1;
+      renameBusy = false;
+      renameCancel = true;
+      state.renaming = {
+        id,
+        where,
+        draft: sessionName(known.session),
+        focused: true,
+        sel: null,
+        selectAll: true,
+      };
+      renderSidebar();
+      renderHeader();
+      paintRenameSurfaces();
+      renameCancel = false;
+    }
+    function paintRenameSurfaces() {
+      const modal = document.getElementById("archive-modal");
+      if (!modal || modal.classList.contains("hidden") || !modal.dataset.slug) return;
+      renameRedraw = true;
+      try {
+        openArchiveModal(modal.dataset.slug, modal.dataset.path || "");
+      } finally {
+        renameRedraw = false;
+        restoreRename();
+      }
+    }
+    async function saveRename(id, raw) {
+      if (renameBusy || !id) return;
+      const epoch = ++renameEpoch;
+      renameBusy = true;
+      renameCancel = true;
+      const title = String(raw ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 120);
+      const where = state.renaming?.where || "sidebar";
+      state.renaming = null;
+      renderSidebar();
+      renderHeader();
+      paintRenameSurfaces();
+      try {
+        if (!title) {
+          toast("Enter a session name.");
+          return;
+        }
+        await api(`/api/sessions/${encodeURIComponent(id)}/title`, { method: "POST", body: { title } });
+        if (epoch !== renameEpoch) return;
+        await refresh();
+      } catch (err) {
+        if (epoch !== renameEpoch) return;
+        toast(err.message, { sticky: true });
+        beginRename(id, where);
+      } finally {
+        if (epoch === renameEpoch) {
+          renameBusy = false;
+          renameCancel = false;
+        }
+      }
+    }
+    function paintSessionTitle(session) {
+      const title = document.getElementById("session-title");
+      const button = document.getElementById("rename-session");
+      const editing = Boolean(session && state.renaming?.where === "header" && state.renaming.id === session.session_id);
+      title.classList.toggle("truncate", !editing);
+      if (!session) {
+        title.textContent = state.openingId ? "Opening session…" : "No session";
+        button.classList.add("hidden");
+        return;
+      }
+      if (editing) {
+        title.innerHTML = renameField(session, "text-sm font-semibold");
+        button.classList.add("hidden");
+        return;
+      }
+      title.textContent = sessionName(session);
+      button.classList.remove("hidden");
+      document.title = `${sessionName(session)} · Cloud Agent`;
+    }
     function renderSidebar() {
+      captureRename();
+      renameRedraw = true;
+      try {
       const root = document.getElementById("sidebar-tree");
       const scroll = root.scrollTop;
       if (!state.repos.length) {
@@ -749,29 +879,46 @@
         root.scrollTop = scroll;
         return;
       }
+      const query = sessionQuery();
+      const searching = query.length > 0;
+      let shown = 0;
       const icon = (path) => `<svg viewBox="0 0 24 24" class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2">${path}</svg>`;
-      const sessionRows = (list) => (list || []).map((session) => {
-        const selected = session.session_id === state.activeId;
-        const opening = session.session_id === state.openingId;
+      const pencil = '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>';
+      const sessionRows = (list, slug, path, archived) => (list || []).map((session) => {
+        const selected = !archived && session.session_id === state.activeId;
+        const opening = !archived && session.session_id === state.openingId;
+        const editing = state.renaming?.where === "sidebar" && state.renaming.id === session.session_id;
         const color = session.state === "working" ? "bg-emerald-400" : session.state === "waiting" ? "bg-amber-400" : session.state === "error" ? "bg-red-400" : session.state === "finished" ? "bg-sky-400" : "bg-zinc-600";
         const marker = opening
           ? `<span class="session-spinner" aria-hidden="true"></span>`
           : `<span class="w-2 h-2 rounded-full ${color} shrink-0"></span>`;
         const meta = opening
           ? (state.openingPhase === "waiting" ? "waiting…" : "opening…")
-          : `${esc(session.agent_cli)} · ${esc(session.state)}`;
+          : archived
+            ? `${esc(session.agent_cli)} · archived`
+            : `${esc(session.agent_cli)} · ${esc(session.state)}`;
         const rowTone = opening
           ? "bg-surface-800 text-white border border-emerald-500/40"
           : selected
             ? "bg-surface-800 text-white border border-surface-700"
             : "text-zinc-400";
-        return `<div class="flex items-start gap-1 ${rowTone} rounded-lg px-1.5 py-1">
-          <button data-session="${esc(session.session_id)}" aria-busy="${opening ? "true" : "false"}" class="flex-1 min-w-0 text-left px-1 py-1 text-xs">
-            <div class="flex items-center gap-2">${marker}<span class="truncate">${esc(sessionName(session))}</span></div>
-            <div class="pl-4 mt-1 text-[10px] font-mono ${opening ? "text-emerald-300" : "text-zinc-500"}">${meta}</div>
-          </button>
-          <button data-archive="${esc(session.session_id)}" title="Archive" class="mt-1 p-1 rounded text-zinc-500 hover:text-zinc-200 hover:bg-surface-700">${icon('<path d="M3 7h18M5 7v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V7M9 11h6"/>')}</button>
-        </div>`;
+        const name = editing
+          ? renameField(session, "text-xs")
+          : `<span class="truncate" title="${esc(sessionName(session))}">${esc(sessionName(session))}</span>`;
+        const metaTone = opening ? "text-emerald-300" : "text-zinc-500";
+        const main = editing
+          ? `<div class="flex-1 min-w-0 px-1 py-1 text-xs"><div class="flex items-center gap-2">${marker}${name}</div><div class="pl-4 mt-1 text-[10px] font-mono ${metaTone}">${meta}</div></div>`
+          : archived
+            ? `<button type="button" data-archives="${esc(slug)}" data-archive-path="${esc(path)}" class="flex-1 min-w-0 text-left px-1 py-1 text-xs"><div class="flex items-center gap-2">${marker}${name}</div><div class="pl-4 mt-1 text-[10px] font-mono ${metaTone}">${meta}</div></button>`
+            : `<button type="button" data-session="${esc(session.session_id)}" aria-busy="${opening ? "true" : "false"}" class="flex-1 min-w-0 text-left px-1 py-1 text-xs"><div class="flex items-center gap-2">${marker}${name}</div><div class="pl-4 mt-1 text-[10px] font-mono ${metaTone}">${meta}</div></button>`;
+        const renameBtn = editing
+          ? ""
+          : `<button type="button" data-rename="${esc(session.session_id)}" title="Rename" aria-label="Rename session" class="mt-1 p-1 rounded text-zinc-500 hover:text-zinc-200 hover:bg-surface-700">${icon(pencil)}</button>`;
+        const archiveBtn = archived
+          ? ""
+          : `<button type="button" data-archive="${esc(session.session_id)}" title="Archive" class="mt-1 p-1 rounded text-zinc-500 hover:text-zinc-200 hover:bg-surface-700">${icon('<path d="M3 7h18M5 7v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V7M9 11h6"/>')}</button>`;
+        shown += 1;
+        return `<div class="flex items-start gap-1 ${rowTone} rounded-lg px-1.5 py-1">${main}${renameBtn}${archiveBtn}</div>`;
       }).join("");
       const nestChildren = (children) => {
         const nodes = (children || []).map((child) => ({ ...child, children: [] }));
@@ -799,16 +946,21 @@
         const full = nodePath ? `${repo.slug} / ${nodePath}` : repo.slug;
         const key = treeKey(repo.slug, nodePath);
         const kids = node.children || [];
-        const expanded = !collapsedTrees.has(key);
+        const repoHit = searching && textMatches(query, [label, full, repo.slug, nodePath]);
+        const sessionHit = (session) => textMatches(query, [sessionName(session), session.branch, session.agent_cli, session.state, session.model, label, full]);
+        const live = !searching || repoHit ? (node.sessions || []) : (node.sessions || []).filter(sessionHit);
+        const archivedMatches = searching ? (node.archived_sessions || []).filter(sessionHit) : [];
+        const expanded = searching ? true : !collapsedTrees.has(key);
         const ready = repo.clone_status === "ready";
         const badge = ready ? (node.locked ? "1/1 active" : "idle") : esc(repo.clone_status);
         const archived = node.archived_sessions || [];
-        const chevron = kids.length
+        const chevron = !searching && kids.length
           ? `<button type="button" data-toggle-tree="${esc(key)}" title="${expanded ? "Collapse" : "Expand"}" class="p-0.5 rounded text-zinc-500 hover:text-zinc-200">${icon(expanded ? '<path d="m6 9 6 6 6-6"/>' : '<path d="m9 6 6 6-6 6"/>')}</button>`
           : `<span class="inline-block w-4 shrink-0"></span>`;
         const childrenHtml = expanded ? kids.map((child) => renderNode(repo, child, nodePath, depth + 1)).join("") : "";
+        if (searching && !repoHit && !live.length && !archivedMatches.length && !childrenHtml) return "";
         const body = expanded
-          ? `<div class="space-y-1">${sessionRows(node.sessions)}</div>${childrenHtml}${!nodePath && repo.clone_error ? `<p class="px-2 text-[10px] text-red-400">${esc(repo.clone_error)}</p>` : ""}`
+          ? `<div class="space-y-1">${sessionRows(live, repo.slug, nodePath, false)}${sessionRows(archivedMatches, repo.slug, nodePath, true)}</div>${childrenHtml}${!searching && !nodePath && repo.clone_error ? `<p class="px-2 text-[10px] text-red-400">${esc(repo.clone_error)}</p>` : ""}`
           : "";
         return `<section class="space-y-1 ${depth ? "border-l border-surface-800 pl-1" : ""}" style="margin-left:${depth ? 8 : 0}px">
           <div class="px-1 flex items-center gap-1 text-xs text-zinc-400">
@@ -822,21 +974,30 @@
           ${body}
         </section>`;
       };
-      root.innerHTML = state.repos.map((repo) => renderNode(repo, {
+      const html = state.repos.map((repo) => renderNode(repo, {
         path: "",
         sessions: repo.sessions,
         archived_sessions: repo.archived_sessions,
         locked: repo.locked,
         children: nestChildren(repo.children || []),
       }, "", 0)).join("");
+      const note = searching && shown ? `<p class="px-1 pb-1 text-[10px] font-mono text-zinc-500">${shown} session${shown === 1 ? "" : "s"}</p>` : "";
+      root.innerHTML = html ? `${note}${html}` : `<p class="text-xs text-zinc-500 px-2">No sessions match.</p>`;
       root.scrollTop = scroll;
+      } finally {
+        renameRedraw = false;
+        restoreRename();
+      }
     }
     function renderHeader() {
+      captureRename();
+      renameRedraw = true;
+      try {
       const current = active();
       const dot = document.getElementById("status-dot");
       paintOpeningChrome();
       if (!current) {
-        document.getElementById("session-title").textContent = state.openingId ? "Opening session…" : "No session";
+        paintSessionTitle(null);
         document.getElementById("repo-badge").classList.add("hidden");
         document.getElementById("cli-badge").classList.add("hidden");
         document.getElementById("cwd-label").textContent = state.openingId ? "Opening session…" : "Select a session to attach its tmux pane";
@@ -847,7 +1008,7 @@
           : "w-2.5 h-2.5 rounded-full bg-zinc-600 shrink-0";
         return;
       }
-      document.getElementById("session-title").textContent = sessionName(current);
+      paintSessionTitle(current);
       const repoBadge = document.getElementById("repo-badge");
       repoBadge.textContent = current.repo.workdir ? `${current.repo.slug} / ${current.repo.workdir}` : current.repo.slug;
       repoBadge.dataset.slug = current.repo.slug;
@@ -868,6 +1029,10 @@
       document.getElementById("cwd-label").textContent = `${current.repo.local_path} (${current.branch})`;
       document.getElementById("tmux-label").textContent = current.session_id;
       fillModels(document.getElementById("model-select"), current.model, current.agent_cli, false);
+      } finally {
+        renameRedraw = false;
+        restoreRename();
+      }
     }
     function renderHost() {
       const host = state.host;
@@ -1755,6 +1920,7 @@
       renderSidebar();
       renderHeader();
       renderHost();
+      paintOpenLists();
       const current = active();
       if (current?.queued) {
         holdForTurn(current.session_id);
@@ -1964,8 +2130,55 @@
     });
     document.getElementById("nav-backdrop").addEventListener("click", () => setNav(false));
     document.getElementById("nav-close").addEventListener("click", () => setNav(false));
+    function paintSearchClear() {
+      const search = document.getElementById("session-search");
+      document.getElementById("session-search-clear").classList.toggle("hidden", !search.value);
+    }
+    document.getElementById("session-search").addEventListener("input", () => {
+      paintSearchClear();
+      renderSidebar();
+    });
+    document.getElementById("session-search-clear").addEventListener("click", () => {
+      const search = document.getElementById("session-search");
+      search.value = "";
+      paintSearchClear();
+      renderSidebar();
+      search.focus();
+    });
+    document.getElementById("rename-session").addEventListener("click", () => {
+      const current = active();
+      if (current) beginRename(current.session_id, "header");
+    });
+    document.addEventListener("focusout", (event) => {
+      if (renameRedraw || renameCancel || renameBusy) return;
+      if (event.target?.id !== "rename-input") return;
+      void saveRename(event.target.dataset.renameId, event.target.value);
+    });
     document.addEventListener("keydown", (event) => {
-      if (event.key !== "Escape" || !document.getElementById("app-view").classList.contains("nav-open")) return;
+      if (event.target?.id === "rename-input") {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          renameCancel = true;
+          state.renaming = null;
+          renderSidebar();
+          renderHeader();
+          paintRenameSurfaces();
+          renameCancel = false;
+        } else if (event.key === "Enter") {
+          event.preventDefault();
+          void saveRename(event.target.dataset.renameId, event.target.value);
+        }
+        return;
+      }
+      if (event.key !== "Escape") return;
+      if (event.target?.id === "session-search" && event.target.value) {
+        event.target.value = "";
+        paintSearchClear();
+        renderSidebar();
+        return;
+      }
+      if (!document.getElementById("app-view").classList.contains("nav-open")) return;
       setNav(false);
     });
     document.getElementById("google-login").addEventListener("click", () => {
@@ -1989,6 +2202,11 @@
       const sync = event.target.closest("[data-sync-repo]");
       if (sync) {
         await runSync(sync.dataset.syncRepo, sync.dataset.syncPath || "");
+        return;
+      }
+      const rename = event.target.closest("[data-rename]");
+      if (rename) {
+        beginRename(rename.dataset.rename, "sidebar");
         return;
       }
       const archive = event.target.closest("[data-archive]");
@@ -2254,6 +2472,7 @@
       state.cli = defaultAgent();
       paintCli();
       fillModels(document.getElementById("session-model"), state.providers?.default_model || "", state.cli, true);
+      document.getElementById("session-name").value = "";
       document.getElementById("session-prompt").value = "";
       sessionFiles = [];
       renderSessionFiles();
@@ -2375,23 +2594,46 @@
         }
       }
     }
+    function paintOpenLists() {
+      const info = document.getElementById("repo-info-modal");
+      if (info && !info.classList.contains("hidden")) {
+        const slug = document.getElementById("repo-sync")?.dataset.slug || "";
+        const path = document.getElementById("repo-sync")?.dataset.path || "";
+        const repo = state.repos.find((item) => item.slug === slug);
+        const node = repo ? repoNode(repo, path) : null;
+        if (node) paintRepoSessions(node);
+      }
+      paintRenameSurfaces();
+    }
     function openArchiveModal(slug, path) {
+      const modal = document.getElementById("archive-modal");
+      modal.dataset.slug = slug;
+      modal.dataset.path = path || "";
       const repo = state.repos.find((item) => item.slug === slug);
       const node = path ? (repo?.children || []).find((item) => item.path === path) : repo;
       const list = document.getElementById("archive-list");
       document.getElementById("archive-title").textContent = path ? `Archived · ${slug} / ${path}` : `Archived · ${slug}`;
       const rows = node?.archived_sessions || [];
       const focus = parseRoute()?.sessionId || "";
-      list.innerHTML = rows.length ? rows.map((session) => `<div class="flex flex-wrap items-center gap-2 rounded-lg border ${session.session_id === focus ? "border-emerald-500/60 bg-emerald-500/5" : "border-surface-800"} px-3 py-2">
+      list.innerHTML = rows.length ? rows.map((session) => {
+        const editing = state.renaming?.where === "archive" && state.renaming.id === session.session_id;
+        return `<div class="flex flex-wrap items-center gap-2 rounded-lg border ${session.session_id === focus ? "border-emerald-500/60 bg-emerald-500/5" : "border-surface-800"} px-3 py-2">
         <div class="min-w-0 flex-1 basis-40">
-          <div class="text-zinc-200 truncate">${esc(sessionName(session))}</div>
+          ${editing ? renameField(session, "text-xs") : `<div class="text-zinc-200 truncate">${esc(sessionName(session))}</div>`}
           <div class="text-[10px] font-mono text-zinc-500">${esc(session.agent_cli)} · ${esc(session.updated_at || "")}</div>
         </div>
+        ${editing ? "" : `<button data-rename-archive="${esc(session.session_id)}" class="px-2 py-1 rounded bg-surface-800 text-zinc-200" type="button">Rename</button>`}
         <button data-reopen="${esc(session.session_id)}" class="px-2 py-1 rounded bg-emerald-600 text-white" type="button">Reopen</button>
-      </div>`).join("") : `<p class="text-zinc-500">No archived sessions for this repo.</p>`;
-      document.getElementById("archive-modal").classList.remove("hidden");
+      </div>`;
+      }).join("") : `<p class="text-zinc-500">No archived sessions for this repo.</p>`;
+      modal.classList.remove("hidden");
     }
     document.getElementById("archive-list").addEventListener("click", async (event) => {
+      const rename = event.target.closest("[data-rename-archive]");
+      if (rename) {
+        beginRename(rename.dataset.renameArchive, "archive");
+        return;
+      }
       const button = event.target.closest("[data-reopen]");
       if (!button || button.disabled) return;
       const reopenLabel = button.textContent;
@@ -2426,6 +2668,9 @@
       }
     }
     document.getElementById("session-repo").addEventListener("change", paintSessionLock);
+    document.getElementById("session-name").addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && !event.ctrlKey) event.preventDefault();
+    });
     async function launchSession(prompt) {
       if (launchingSession) return;
       launchingSession = true;
@@ -2444,6 +2689,8 @@
           prompt,
         };
         if (selected?.workdir) body.workdir = selected.workdir;
+        const name = document.getElementById("session-name").value.trim();
+        if (name) body.title = name;
         if (token) body.upload_token = token;
         const created = await api("/api/sessions", { method: "POST", body });
         token = "";

@@ -15,6 +15,7 @@ import { assertModelAllowed, defaultAgent, defaultModel, providerEnv, resolveCat
 import { findRepo, type RepoRow } from "./repos.js";
 import { pendingPromptReady, sessionLost } from "./tmux-host.js";
 import { capturePane, isPaneStopped, paneState, sendKeys, shellQuote, signalPane, tmuxHas, tmuxHostUp, tmuxKill, tmuxNew, tmuxPersist } from "./tmux.js";
+import { cleanSessionTitle, titleForNewSession } from "./session-title.js";
 import { dropDirectory, moveStagedUploads, promptWithFiles, stageDirectory } from "./uploads.js";
 
 export interface SessionRow {
@@ -26,6 +27,7 @@ export interface SessionRow {
   model: string;
   state: "working" | "waiting" | "finished" | "suspended" | "error" | "archived";
   title: string;
+  title_locked: number;
   agent_session_id: string;
   tmux_name: string;
   last_agent_message: string;
@@ -45,6 +47,7 @@ export interface StartInput {
   mockup_html?: string | null;
   prompt?: string | null;
   upload_token?: string | null;
+  title?: string | null;
 }
 
 let poller: NodeJS.Timeout | null = null;
@@ -104,7 +107,7 @@ async function startSession(
   if (!model) throw new HttpError(400, "Pick a model for this CLI");
   const id = `sess_${randomBytes(4).toString("hex")}`;
   const agentSessionId = newAgentSessionId(cli);
-  const title = sessionTitle(kind.mode === "prompt" ? kind.prompt : input.plan_md || "");
+  const named = titleForNewSession(kind.mode === "prompt" ? kind.prompt : input.plan_md || "", input.title);
   const place = repoPlace(repo, input.workdir);
   const branch = await defaultBranchName(place.dir);
   if (!validBranch(branch)) throw new HttpError(400, "Invalid branch name");
@@ -127,8 +130,8 @@ async function startSession(
     db()
       .prepare(
         `INSERT INTO agent_sessions
-          (id, repo_id, workdir, branch, agent_cli, model, state, tmux_name, title, agent_session_id, last_agent_message, error_message, created_at, updated_at, queued)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', NULL, ?, ?, ?)`,
+          (id, repo_id, workdir, branch, agent_cli, model, state, tmux_name, title, title_locked, agent_session_id, last_agent_message, error_message, created_at, updated_at, queued)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', NULL, ?, ?, ?)`,
       )
       .run(
         id,
@@ -139,7 +142,8 @@ async function startSession(
         model,
         hold ? "waiting" : "working",
         id,
-        title,
+        named.title,
+        named.locked ? 1 : 0,
         agentSessionId,
         now,
         now,
@@ -497,6 +501,20 @@ export async function resumeSession(id: string): Promise<ReturnType<typeof publi
   return { ...session, suspended };
 }
 
+export function renameSession(id: string, title: string): ReturnType<typeof publicSession> {
+  const row = requireSession(id);
+  const clean = cleanSessionTitle(title);
+  if (!clean) throw new HttpError(400, "Session name is required");
+  if (clean !== row.title || !row.title_locked) {
+    db().prepare("UPDATE agent_sessions SET title = ?, title_locked = 1, updated_at = ? WHERE id = ?").run(
+      clean,
+      new Date().toISOString(),
+      id,
+    );
+  }
+  return publicSession(requireSession(id));
+}
+
 export async function changeModel(id: string, model: string): Promise<ReturnType<typeof publicSession>> {
   const row = requireSession(id);
   const requested = model.trim();
@@ -675,11 +693,6 @@ async function refreshOne(row: SessionRow): Promise<void> {
 const activity = new Map<string, { body: string; cpu: number; quiet: number }>();
 const titleTicks = new Map<string, number>();
 
-function sessionTitle(prompt: string): string {
-  const line = prompt.split(/\r?\n/).map((part) => part.trim()).find(Boolean) || "New session";
-  return line.slice(0, 80);
-}
-
 function agentBusy(tmuxName: string, pid: number | null, text: string): boolean | null {
   const body = text.replace(/\r/g, "").replace(/\d{1,2}:\d{2}(:\d{2})?/g, "").trim();
   const hinted = /esc to interrupt|generating|thinking|awaiting tool|running tool/i.test(text) || /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/.test(text);
@@ -747,7 +760,7 @@ function procTicks(pid: number): number {
 }
 
 async function refreshTitle(row: SessionRow): Promise<void> {
-  if (!row.agent_session_id) return;
+  if (row.title_locked || !row.agent_session_id) return;
   const tick = (titleTicks.get(row.id) || 0) + 1;
   titleTicks.set(row.id, tick);
   if (tick % 3 !== 1) return;

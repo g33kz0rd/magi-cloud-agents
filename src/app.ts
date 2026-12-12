@@ -29,7 +29,7 @@ import { modelsPublic, providerPublic, saveProviders } from "./providers.js";
 import { parseAppPath } from "./page-path.js";
 import { attachPty } from "./pty.js";
 import { githubRepos, listRepos, queueClone, repoInfo, repoStatus, syncRepo, updateRepoTargets } from "./repos.js";
-import { archiveSession, attachSession, changeModel, createSession, executePlan, resumeSession, sessionDropDir, sessionInfo, suspendSession } from "./sessions.js";
+import { archiveSession, attachSession, changeModel, createSession, executePlan, renameSession, resumeSession, sessionDropDir, sessionInfo, suspendSession } from "./sessions.js";
 import { discardStage, MAX_UPLOAD_BYTES, newUploadToken, prepareUploadFile, saveStagedUpload } from "./uploads.js";
 import { planUsage } from "./usage.js";
 
@@ -331,6 +331,15 @@ export async function buildApp() {
   app.post("/api/sessions/:id/resume", async (request, reply) => {
     try {
       return await resumeSession((request.params as { id: string }).id);
+    } catch (err) {
+      sendError(reply, err, request.log);
+    }
+  });
+
+  app.post("/api/sessions/:id/title", async (request, reply) => {
+    try {
+      const body = request.body as { title?: string };
+      return renameSession((request.params as { id: string }).id, body.title || "");
     } catch (err) {
       sendError(reply, err, request.log);
     }
