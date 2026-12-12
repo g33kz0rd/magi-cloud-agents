@@ -72,6 +72,7 @@
       input, select, textarea { font-size: 16px; }
       #session-search,
       #session-name,
+      #new-repo-name,
       #rename-input { font-size: 16px; }
       #session-actions button,
       #session-actions select,
@@ -387,7 +388,18 @@
   <div id="session-modal" class="hidden fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
     <form id="session-form" class="bg-surface-900 border border-surface-700 rounded-xl max-w-lg w-full p-6 space-y-3 max-h-[90vh] overflow-y-auto">
       <div class="flex justify-between"><h3 class="text-white font-semibold">New session</h3><button type="button" data-close class="text-zinc-400">✕</button></div>
+      <label id="create-repo-row" class="flex items-center gap-2 text-sm text-zinc-200">
+        <input id="create-repo" type="checkbox" />
+        Create a new repository
+      </label>
       <select id="session-repo" class="w-full bg-surface-950 border border-surface-700 rounded-lg px-3 py-2 text-sm"></select>
+      <div id="new-repo-fields" class="hidden space-y-2">
+        <input id="new-repo-name" type="text" maxlength="100" autocomplete="off" placeholder="repository-name" aria-label="Repository name" class="w-full bg-surface-950 border border-surface-700 rounded-lg px-3 py-2 text-sm font-mono" />
+        <label class="flex items-center gap-2 text-sm text-zinc-300">
+          <input id="new-repo-private" type="checkbox" />
+          Private
+        </label>
+      </div>
       <input id="session-name" type="text" maxlength="120" autocomplete="off" placeholder="Session name (optional)" aria-label="Session name" class="w-full bg-surface-950 border border-surface-700 rounded-lg px-3 py-2 text-sm" />
       <p id="lock-warning" class="hidden text-xs text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-lg p-3"></p>
       <div class="grid grid-cols-2 gap-2">
@@ -2468,6 +2480,16 @@
       const child = (repo.children || []).find((item) => item.path === workdir);
       return { slug, workdir, locked: Boolean(child?.locked), label: `${repo.slug} / ${workdir}` };
     }
+    function creatingNewRepo() {
+      const row = document.getElementById("create-repo-row");
+      const box = document.getElementById("create-repo");
+      return Boolean(box?.checked) && !row.classList.contains("hidden");
+    }
+    function paintNewRepo() {
+      const on = creatingNewRepo();
+      document.getElementById("new-repo-fields").classList.toggle("hidden", !on);
+      document.getElementById("session-repo").classList.toggle("hidden", on);
+    }
     function openSessionModal(slug, path) {
       const choices = [];
       for (const repo of state.repos) {
@@ -2477,6 +2499,11 @@
       }
       document.getElementById("session-repo").innerHTML = choices.map((choice) => `<option value="${esc(repoOptionValue(choice.slug, choice.path))}">${esc(choice.label)}</option>`).join("");
       if (slug) document.getElementById("session-repo").value = repoOptionValue(slug, path || "");
+      const pinned = Boolean(slug);
+      document.getElementById("create-repo-row").classList.toggle("hidden", pinned);
+      document.getElementById("create-repo").checked = !pinned && choices.length === 0;
+      document.getElementById("new-repo-name").value = "";
+      document.getElementById("new-repo-private").checked = false;
       state.cli = defaultAgent();
       paintCli();
       fillModels(document.getElementById("session-model"), state.providers?.default_model || "", state.cli, true);
@@ -2485,7 +2512,9 @@
       sessionFiles = [];
       renderSessionFiles();
       document.getElementById("session-modal").classList.remove("hidden");
+      paintNewRepo();
       paintSessionLock();
+      if (creatingNewRepo()) document.getElementById("new-repo-name").focus();
     }
     let repoInfoRequest = 0;
     function fact(label, value) {
@@ -2696,7 +2725,7 @@
     });
     document.getElementById("new-session-btn").addEventListener("click", () => openSessionModal());
     function paintSessionLock() {
-      const selected = selectedSessionTarget();
+      const selected = creatingNewRepo() ? null : selectedSessionTarget();
       const warning = document.getElementById("lock-warning");
       const launch = document.getElementById("launch-btn");
       const test = document.getElementById("test-btn");
@@ -2710,7 +2739,15 @@
       }
     }
     document.getElementById("session-repo").addEventListener("change", paintSessionLock);
+    document.getElementById("create-repo").addEventListener("change", () => {
+      paintNewRepo();
+      paintSessionLock();
+      if (creatingNewRepo()) document.getElementById("new-repo-name").focus();
+    });
     document.getElementById("session-name").addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && !event.ctrlKey) event.preventDefault();
+    });
+    document.getElementById("new-repo-name").addEventListener("keydown", (event) => {
       if (event.key === "Enter" && !event.ctrlKey) event.preventDefault();
     });
     async function launchSession(prompt) {
@@ -2721,9 +2758,28 @@
       launch.disabled = true;
       test.disabled = true;
       let token = "";
+      const launchLabel = launch.textContent;
       try {
+        let selected = selectedSessionTarget();
+        if (creatingNewRepo()) {
+          const name = document.getElementById("new-repo-name").value.trim();
+          if (!name) throw new Error("Enter a repository name");
+          launch.textContent = "Creating…";
+          const createdRepo = await api("/api/repos/create", {
+            method: "POST",
+            body: { name, private: document.getElementById("new-repo-private").checked },
+          });
+          selected = { slug: createdRepo.slug, workdir: "", locked: false, label: createdRepo.slug };
+          const select = document.getElementById("session-repo");
+          if (![...select.options].some((option) => option.value === createdRepo.slug)) {
+            select.insertAdjacentHTML("beforeend", `<option value="${esc(createdRepo.slug)}">${esc(createdRepo.slug)}</option>`);
+          }
+          select.value = createdRepo.slug;
+          document.getElementById("create-repo").checked = false;
+          paintNewRepo();
+          await refresh();
+        }
         if (sessionFiles.length) token = await uploadSessionAttachments(sessionFiles, (next) => { token = next; });
-        const selected = selectedSessionTarget();
         const body = {
           repo: selected?.slug || document.getElementById("session-repo").value,
           agent_cli: state.cli,
@@ -2747,6 +2803,7 @@
       } finally {
         if (token) discardUpload(token);
         launchingSession = false;
+        launch.textContent = launchLabel;
         launch.disabled = false;
         test.disabled = false;
         paintSessionLock();

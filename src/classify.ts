@@ -20,6 +20,15 @@ export function classifyGit(input: GitInspection): RepoSyncStatus {
   return "everything_pushed";
 }
 
+/** GitHub repository name: letters, numbers, `.`, `-`, `_`, no `.git` suffix. */
+export function validRepoName(name: string): boolean {
+  const value = name.trim();
+  if (value.length < 1 || value.length > 100) return false;
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(value)) return false;
+  if (value.endsWith(".") || value.toLowerCase().endsWith(".git")) return false;
+  return true;
+}
+
 export function parseRepo(input: string): { owner: string; name: string; slug: string } | null {
   let value = input.trim();
   if (!value) return null;

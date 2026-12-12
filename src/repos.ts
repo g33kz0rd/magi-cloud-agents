@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { parseRepo, validHttpUrl } from "./classify.js";
+import { parseRepo, validHttpUrl, validRepoName } from "./classify.js";
 import { config } from "./context.js";
 import { db } from "./db.js";
 import { HttpError } from "./errors.js";
@@ -167,6 +167,68 @@ async function cloneRepo(repoId: string): Promise<void> {
     new Date().toISOString(),
     row.id,
   );
+}
+
+async function githubLogin(): Promise<string> {
+  const result = await run("gh", ["api", "user", "--jq", ".login"], { timeoutMs: 20_000 });
+  const login = result.stdout.trim();
+  if (result.code !== 0 || !/^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/.test(login)) {
+    const message = (result.stderr || result.stdout || "Could not read the GitHub account").trim().slice(0, 500);
+    throw new HttpError(502, message);
+  }
+  return login;
+}
+
+/** Create a repository on the signed-in GitHub account, clone it, and mark it ready. */
+export async function createGithubRepo(input: { name: string; isPrivate: boolean }): Promise<ReturnType<typeof publicRepo>> {
+  const name = input.name.trim();
+  if (!validRepoName(name)) {
+    throw new HttpError(
+      400,
+      "Repository name must start with a letter or number and use only letters, numbers, dots, hyphens, or underscores",
+    );
+  }
+  const owner = await githubLogin();
+  const parsed = parseRepo(`${owner}/${name}`);
+  if (!parsed) throw new HttpError(400, "Repository name is not valid");
+  const localPath = path.join(config().reposRoot, parsed.owner, parsed.name);
+  let row = db().prepare("SELECT * FROM repos WHERE slug = ?").get(parsed.slug) as RepoRow | undefined;
+  if (row?.clone_status === "ready" && fs.existsSync(path.join(row.local_path, ".git"))) {
+    throw new HttpError(409, `${parsed.slug} is already on this host`);
+  }
+  const created = await run(
+    "gh",
+    ["repo", "create", parsed.slug, input.isPrivate ? "--private" : "--public", "--add-readme"],
+    { timeoutMs: 60_000, env: { GH_PROMPT_DISABLED: "1" } },
+  );
+  if (created.code !== 0) {
+    const message = (created.stderr || created.stdout || "Could not create the GitHub repository").trim().slice(0, 500);
+    const retryClone = Boolean(row) && /already exists/i.test(message);
+    if (!retryClone) throw new HttpError(502, message);
+  }
+  const now = new Date().toISOString();
+  if (!row) {
+    const id = `repo_${randomBytes(4).toString("hex")}`;
+    db()
+      .prepare(
+        `INSERT INTO repos (id, slug, owner, name, local_path, prod_url, dev_url, clone_status, clone_error, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, '', NULL, 'pending', NULL, ?, ?)`,
+      )
+      .run(id, parsed.slug, parsed.owner, parsed.name, localPath, now, now);
+    row = db().prepare("SELECT * FROM repos WHERE id = ?").get(id) as RepoRow;
+  } else {
+    db().prepare("UPDATE repos SET clone_status = 'pending', clone_error = NULL, updated_at = ? WHERE id = ?").run(now, row.id);
+  }
+  try {
+    await cloneRepo(row.id);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "clone failed";
+    db()
+      .prepare("UPDATE repos SET clone_status = 'error', clone_error = ?, updated_at = ? WHERE id = ?")
+      .run(message, new Date().toISOString(), row.id);
+    throw new HttpError(502, message);
+  }
+  return publicRepo(findRepo(row.id));
 }
 
 export function findRepo(key: string): RepoRow {

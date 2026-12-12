@@ -28,7 +28,7 @@ import { handleMcp } from "./mcp.js";
 import { modelsPublic, providerPublic, saveProviders } from "./providers.js";
 import { parseAppPath } from "./page-path.js";
 import { attachPty } from "./pty.js";
-import { githubRepos, listRepos, queueClone, repoInfo, repoStatus, syncRepo, updateRepoTargets } from "./repos.js";
+import { createGithubRepo, githubRepos, listRepos, queueClone, repoInfo, repoStatus, syncRepo, updateRepoTargets } from "./repos.js";
 import { archiveSession, attachSession, changeModel, createSession, executePlan, renameSession, resumeSession, sessionDropDir, sessionInfo, suspendSession, unarchiveSession } from "./sessions.js";
 import { discardStage, MAX_UPLOAD_BYTES, newUploadToken, prepareUploadFile, saveStagedUpload } from "./uploads.js";
 import { planUsage } from "./usage.js";
@@ -235,6 +235,15 @@ export async function buildApp() {
       const body = request.body as { repo?: string; prod_url?: string; dev_url?: string | null };
       if (!body.repo) throw new HttpError(400, "repo is required");
       return queueClone({ repo: body.repo, prod_url: body.prod_url, dev_url: body.dev_url });
+    } catch (err) {
+      sendError(reply, err, request.log);
+    }
+  });
+  app.post("/api/repos/create", async (request, reply) => {
+    try {
+      const body = request.body as { name?: string; private?: boolean };
+      if (!body.name?.trim()) throw new HttpError(400, "Repository name is required");
+      return await createGithubRepo({ name: body.name, isPrivate: body.private === true });
     } catch (err) {
       sendError(reply, err, request.log);
     }

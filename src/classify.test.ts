@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { classifyGit, parseRepo, validBranch } from "./classify.js";
+import { classifyGit, parseRepo, validBranch, validRepoName } from "./classify.js";
 
 test("parseRepo accepts slugs and GitHub URLs", () => {
   assert.deepEqual(parseRepo("acme/backend-api"), {
@@ -13,6 +13,18 @@ test("parseRepo accepts slugs and GitHub URLs", () => {
   assert.equal(parseRepo("https://gitlab.com/acme/backend-api"), null);
   assert.equal(parseRepo("../etc/passwd"), null);
   assert.equal(parseRepo("acme/../../x"), null);
+});
+
+test("validRepoName accepts a GitHub repository name", () => {
+  assert.equal(validRepoName("magi-cloud-agents"), true);
+  assert.equal(validRepoName("A1.b_c"), true);
+  assert.equal(validRepoName(""), false);
+  assert.equal(validRepoName(".hidden"), false);
+  assert.equal(validRepoName("has space"), false);
+  assert.equal(validRepoName("owner/name"), false);
+  assert.equal(validRepoName("notes.git"), false);
+  assert.equal(validRepoName("ends."), false);
+  assert.equal(validRepoName("../etc"), false);
 });
 
 test("validBranch rejects option injection and traversal", () => {
