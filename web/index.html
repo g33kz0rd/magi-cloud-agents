@@ -77,8 +77,7 @@
       #session-actions button,
       #session-actions select,
       #nav-toggle,
-      #nav-close,
-      #add-repo-btn {
+      #nav-close {
         min-height: 2.25rem;
       }
       #keyboard-btn.is-on {
@@ -89,7 +88,6 @@
       #sidebar-tree button { min-height: 2rem; }
       #plan-usage { min-height: 2.25rem; min-width: 2.25rem; }
       #ai-modal > *,
-      #repo-modal > *,
       #repo-info-modal > *,
       #archive-modal > *,
       #session-modal > * {
@@ -188,7 +186,6 @@
           <button id="nav-close" type="button" class="md:hidden p-1.5 rounded-md text-zinc-400 hover:text-white hover:bg-surface-800" aria-label="Close sessions">
             <svg viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
           </button>
-          <button id="add-repo-btn" class="px-2 py-1 rounded-md bg-surface-800 hover:bg-surface-700 text-zinc-300 text-xs">+ Repo</button>
         </div>
       </div>
       <div class="px-3 pt-3 pb-1 shrink-0">
@@ -254,7 +251,6 @@
         </div>
         <div id="session-actions" class="flex flex-wrap md:flex-nowrap items-center gap-2 min-w-0">
           <select id="model-select" class="min-w-0 flex-1 md:flex-none md:max-w-[16rem] bg-surface-900 border border-surface-700 rounded-md text-xs font-mono text-emerald-400 px-2 py-1"></select>
-          <button id="pause-btn" class="shrink-0 px-2.5 py-1.5 text-xs rounded-md bg-surface-800 border border-surface-700">Suspend</button>
           <button id="archive-btn" title="Archive session" class="hidden shrink-0 p-1.5 rounded-md bg-surface-800 border border-surface-700 text-zinc-300 hover:text-white" type="button"><svg viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7h18M5 7v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V7M9 11h6"/></svg></button>
           <button id="new-session-btn" class="shrink-0 px-3 py-1.5 text-xs rounded-md bg-emerald-600 hover:bg-emerald-500 text-white whitespace-nowrap"><span class="sm:hidden">New</span><span class="hidden sm:inline">New Session</span></button>
         </div>
@@ -338,18 +334,6 @@
       </div>
       <div class="flex justify-end gap-2"><button type="button" data-close class="px-3 py-1.5 text-xs rounded-lg bg-surface-800">Cancel</button><button class="px-4 py-1.5 text-xs rounded-lg bg-emerald-600 text-white" type="submit">Save</button></div>
     </form>
-  </div>
-
-  <div id="repo-modal" class="hidden fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
-    <div class="bg-surface-900 border border-surface-700 rounded-xl max-w-lg w-full p-6 space-y-3">
-      <div class="flex justify-between"><h3 class="text-white font-semibold">Clone with gh</h3><button data-close class="text-zinc-400">✕</button></div>
-      <input id="clone-repo" placeholder="owner/name or https://github.com/owner/name" class="w-full bg-surface-950 border border-surface-700 rounded-lg px-3 py-2 text-xs font-mono" />
-      <div class="flex justify-end gap-2">
-        <button data-close class="px-3 py-1.5 text-xs rounded-lg bg-surface-800">Cancel</button>
-        <button id="clone-submit" class="px-4 py-1.5 text-xs rounded-lg bg-emerald-600 text-white">Clone</button>
-      </div>
-      <div id="gh-list" class="max-h-52 overflow-y-auto space-y-2 text-xs"></div>
-    </div>
   </div>
 
   <div id="repo-info-modal" class="hidden fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
@@ -1039,7 +1023,6 @@
       dot.className = opening
         ? "w-2.5 h-2.5 rounded-full shrink-0 bg-emerald-400 animate-pulse"
         : `w-2.5 h-2.5 rounded-full shrink-0 ${colors[current.state] || "bg-zinc-500"}`;
-      document.getElementById("pause-btn").textContent = current.state === "suspended" ? "Resume" : "Suspend";
       document.getElementById("archive-btn").classList.remove("hidden");
       document.getElementById("cwd-label").textContent = `${current.repo.local_path} (${current.branch})`;
       document.getElementById("tmux-label").textContent = current.session_id;
@@ -1844,7 +1827,7 @@
       if (!sidebar) return;
       if (phoneLayout()) sidebar.setAttribute("aria-hidden", show ? "false" : "true");
       else sidebar.removeAttribute("aria-hidden");
-      if (show && !wasOpen) sidebar.querySelector("#sidebar-tree button, #add-repo-btn")?.focus();
+      if (show && !wasOpen) sidebar.querySelector("#sidebar-tree button")?.focus();
       else if (!show && wasOpen && toggle && sidebar.contains(document.activeElement)) toggle.focus();
     }
     let viewportResizeTimer = 0;
@@ -2273,20 +2256,6 @@
         await refresh();
       } catch (err) { toast(err.message, { sticky: true }); }
     });
-    document.getElementById("pause-btn").addEventListener("click", async () => {
-      const current = active();
-      if (!current) return;
-      try {
-        const path = current.state === "suspended" ? "resume" : "suspend";
-        const result = await api(`/api/sessions/${encodeURIComponent(current.session_id)}/${path}`, { method: "POST", body: {} });
-        if (result.suspended?.length) toast(`Suspended ${result.suspended.join(", ")} so this session could resume.`);
-        if (path === "resume") {
-          connectedId = "";
-          reopenView = "";
-        }
-        await refresh();
-      } catch (err) { toast(err.message, { sticky: true }); }
-    });
     document.getElementById("model-select").addEventListener("change", async (event) => {
       const current = active();
       if (!current) return;
@@ -2418,25 +2387,6 @@
         document.getElementById("provider-badge").textContent = `${configured}/3`;
         document.getElementById("ai-modal").classList.add("hidden");
         renderHeader();
-      } catch (err) { toast(err.message, { sticky: true }); }
-    });
-    document.getElementById("add-repo-btn").addEventListener("click", async () => {
-      document.getElementById("repo-modal").classList.remove("hidden");
-      const data = await api("/api/github/repos");
-      const list = document.getElementById("gh-list");
-      if (data.error) { list.innerHTML = `<p class="text-amber-300">${esc(data.error)}</p>`; return; }
-      list.innerHTML = data.repos.map((repo) => `<button type="button" data-gh="${esc(repo.name)}" class="w-full text-left p-3 rounded-lg bg-surface-950 border border-surface-800"><div class="text-white">${esc(repo.name)}</div><div class="text-zinc-500">${esc(repo.description)} ${esc(repo.language)}</div></button>`).join("") || `<p class="text-zinc-500">gh returned no uncloned repos.</p>`;
-    });
-    document.getElementById("gh-list").addEventListener("click", (event) => {
-      const button = event.target.closest("[data-gh]");
-      if (button) document.getElementById("clone-repo").value = button.dataset.gh;
-    });
-    document.getElementById("clone-submit").addEventListener("click", async () => {
-      try {
-        await api("/api/repos/async", { method: "POST", body: { repo: document.getElementById("clone-repo").value } });
-        document.getElementById("repo-modal").classList.add("hidden");
-        toast("Clone accepted.");
-        await refresh();
       } catch (err) { toast(err.message, { sticky: true }); }
     });
     function paintCli() {
