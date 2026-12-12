@@ -71,6 +71,7 @@
       #terminal .xterm { padding: 4px; }
       input, select, textarea { font-size: 16px; }
       #session-search,
+      #archive-search,
       #session-name,
       #new-repo-name,
       #rename-input { font-size: 16px; }
@@ -157,7 +158,14 @@
       #sidebar { transition: none; }
     }
     #session-search::-webkit-search-cancel-button,
-    #session-search::-webkit-search-decoration { display: none; }
+    #session-search::-webkit-search-decoration,
+    #archive-search::-webkit-search-cancel-button,
+    #archive-search::-webkit-search-decoration { display: none; }
+    #archive-list {
+      max-height: min(32rem, calc(100dvh - 16rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
+      overflow-y: auto;
+      overscroll-behavior: contain;
+    }
   </style>
 </head>
 <body class="bg-surface-950 text-zinc-200 font-sans antialiased overflow-hidden">
@@ -389,8 +397,13 @@
   </div>
 
   <div id="archive-modal" class="hidden fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
-    <div class="bg-surface-900 border border-surface-700 rounded-xl max-w-lg w-full p-6 space-y-3 max-h-[90vh] overflow-y-auto">
-      <div class="flex justify-between"><h3 id="archive-title" class="text-white font-semibold">Archived sessions</h3><button type="button" data-close class="text-zinc-400">✕</button></div>
+    <div class="bg-surface-900 border border-surface-700 rounded-xl max-w-lg w-full p-6 space-y-3 max-h-[90vh] flex flex-col overflow-hidden">
+      <div class="flex justify-between items-start gap-3 shrink-0"><h3 id="archive-title" class="text-white font-semibold min-w-0">Archived sessions</h3><button type="button" data-close class="text-zinc-400 shrink-0" aria-label="Close">✕</button></div>
+      <div class="relative shrink-0">
+        <svg viewBox="0 0 24 24" class="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-zinc-500 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="archive-search" type="text" role="searchbox" placeholder="Search archived sessions" autocomplete="off" spellcheck="false" aria-label="Search archived sessions" aria-controls="archive-list" class="w-full bg-surface-950 border border-surface-700 rounded-lg pl-8 pr-7 py-1.5 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-emerald-500" />
+        <button id="archive-search-clear" type="button" class="hidden absolute right-1 top-1/2 -translate-y-1/2 p-1 text-zinc-500 hover:text-white" aria-label="Clear search">✕</button>
+      </div>
       <div id="archive-list" class="space-y-2 text-xs"></div>
     </div>
   </div>
@@ -2241,6 +2254,19 @@
       renderSidebar();
       search.focus();
     });
+    document.getElementById("archive-search").addEventListener("input", () => {
+      paintArchiveSearchClear();
+      const modal = document.getElementById("archive-modal");
+      if (modal.dataset.slug) openArchiveModal(modal.dataset.slug, modal.dataset.path || "");
+    });
+    document.getElementById("archive-search-clear").addEventListener("click", () => {
+      const search = document.getElementById("archive-search");
+      search.value = "";
+      paintArchiveSearchClear();
+      const modal = document.getElementById("archive-modal");
+      if (modal.dataset.slug) openArchiveModal(modal.dataset.slug, modal.dataset.path || "");
+      search.focus();
+    });
     document.getElementById("rename-session").addEventListener("click", () => {
       const current = active();
       if (current) beginRename(current.session_id, "header");
@@ -2272,6 +2298,13 @@
         event.target.value = "";
         paintSearchClear();
         renderSidebar();
+        return;
+      }
+      if (event.target?.id === "archive-search" && event.target.value) {
+        event.target.value = "";
+        paintArchiveSearchClear();
+        const modal = document.getElementById("archive-modal");
+        if (modal.dataset.slug) openArchiveModal(modal.dataset.slug, modal.dataset.path || "");
         return;
       }
       if (!document.getElementById("session-menu-pop").classList.contains("hidden")) {
@@ -2763,19 +2796,35 @@
       }
       paintRenameSurfaces();
     }
+    function paintArchiveSearchClear() {
+      const search = document.getElementById("archive-search");
+      document.getElementById("archive-search-clear").classList.toggle("hidden", !search.value);
+    }
     function openArchiveModal(slug, path) {
       const modal = document.getElementById("archive-modal");
-      modal.dataset.slug = slug;
-      modal.dataset.path = path || "";
-      const repo = state.repos.find((item) => item.slug === slug);
-      const node = path ? (repo?.children || []).find((item) => item.path === path) : repo;
+      const nextPath = path || "";
+      const same = !modal.classList.contains("hidden") && modal.dataset.slug === slug && (modal.dataset.path || "") === nextPath;
+      const search = document.getElementById("archive-search");
       const list = document.getElementById("archive-list");
-      document.getElementById("archive-title").textContent = path ? `Archived · ${slug} / ${path}` : `Archived · ${slug}`;
-      const rows = node?.archived_sessions || [];
+      const previousQuery = modal.dataset.query || "";
+      if (!same) search.value = "";
+      const query = search.value.trim();
+      const keepScroll = same && query === previousQuery ? list.scrollTop : 0;
+      paintArchiveSearchClear();
+      modal.dataset.slug = slug;
+      modal.dataset.path = nextPath;
+      modal.dataset.query = query;
+      const repo = state.repos.find((item) => item.slug === slug);
+      const node = nextPath ? (repo?.children || []).find((item) => item.path === nextPath) : repo;
+      document.getElementById("archive-title").textContent = nextPath ? `Archived · ${slug} / ${nextPath}` : `Archived · ${slug}`;
+      const all = node?.archived_sessions || [];
+      const rows = query
+        ? all.filter((session) => textMatches(query, [sessionName(session), session.branch, session.agent_cli, session.state, session.model, session.updated_at]))
+        : all;
       const focus = parseRoute()?.sessionId || "";
       list.innerHTML = rows.length ? rows.map((session) => {
         const editing = state.renaming?.where === "archive" && state.renaming.id === session.session_id;
-        return `<div class="flex flex-wrap items-center gap-2 rounded-lg border ${session.session_id === focus ? "border-emerald-500/60 bg-emerald-500/5" : "border-surface-800"} px-3 py-2">
+        return `<div data-archive-row="${esc(session.session_id)}" class="flex flex-wrap items-center gap-2 rounded-lg border ${session.session_id === focus ? "border-emerald-500/60 bg-emerald-500/5" : "border-surface-800"} px-3 py-2">
         <div class="min-w-0 flex-1 basis-40">
           ${editing ? renameField(session, "text-xs") : `<div class="text-zinc-200 truncate">${esc(sessionName(session))}</div>`}
           <div class="text-[10px] font-mono text-zinc-500">${esc(session.agent_cli)} · ${esc(session.updated_at || "")}</div>
@@ -2784,8 +2833,11 @@
         <button data-unarchive="${esc(session.session_id)}" class="px-2 py-1 rounded bg-surface-800 text-zinc-200" type="button">Unarchive</button>
         <button data-reopen="${esc(session.session_id)}" class="px-2 py-1 rounded bg-emerald-600 text-white" type="button">Reopen</button>
       </div>`;
-      }).join("") : `<p class="text-zinc-500">No archived sessions for this repo.</p>`;
+      }).join("") : `<p class="text-zinc-500">${query ? "No archived sessions match." : "No archived sessions for this repo."}</p>`;
       modal.classList.remove("hidden");
+      const target = !same && focus ? list.querySelector(`[data-archive-row="${CSS.escape(focus)}"]`) : null;
+      if (target) list.scrollTop += target.getBoundingClientRect().top - list.getBoundingClientRect().top;
+      else list.scrollTop = keepScroll;
     }
     let restoringArchive = "";
     async function restoreArchivedSession(id) {
