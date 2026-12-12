@@ -87,6 +87,11 @@
       }
       #sidebar-tree button { min-height: 2rem; }
       #plan-usage { min-height: 2.25rem; min-width: 2.25rem; }
+      #rename-session,
+      #archive-btn,
+      .session-row-icon { display: none !important; }
+      .session-more,
+      #session-menu { min-width: 2.25rem; min-height: 2.25rem; }
       #ai-modal > *,
       #repo-info-modal > *,
       #archive-modal > *,
@@ -94,6 +99,11 @@
         max-height: calc(100dvh - 1.5rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
         padding: 1rem;
       }
+    }
+    @media (min-width: 768px) {
+      #session-menu-wrap,
+      .session-more,
+      #row-action-menu { display: none !important; }
     }
     .session-spinner {
       width: 0.5rem;
@@ -107,6 +117,7 @@
     }
     .session-spinner.lg { width: 1rem; height: 1rem; border-width: 2px; }
     @keyframes session-spin { to { transform: rotate(360deg); } }
+    #row-action-menu { z-index: 70; }
     #toast {
       position: fixed;
       z-index: 60;
@@ -235,7 +246,7 @@
     </aside>
 
     <main class="flex-1 flex flex-col min-w-0 min-h-0 w-full">
-      <header class="px-3 py-2 border-b border-surface-800 flex flex-col gap-2 md:min-h-14 md:px-5 md:py-2 md:flex-row md:items-center md:justify-between md:gap-3">
+      <header class="relative z-20 px-3 py-2 border-b border-surface-800 flex flex-col gap-2 md:min-h-14 md:px-5 md:py-2 md:flex-row md:items-center md:justify-between md:gap-3">
         <div class="min-w-0 md:flex-1 flex flex-wrap md:flex-nowrap items-center gap-x-2 gap-y-1">
           <button id="nav-toggle" type="button" class="md:hidden shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-surface-800 border border-surface-700 text-xs text-zinc-200" aria-expanded="false" aria-controls="sidebar">
             <svg viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
@@ -252,6 +263,15 @@
         <div id="session-actions" class="flex flex-wrap md:flex-nowrap items-center gap-2 min-w-0">
           <select id="model-select" class="min-w-0 flex-1 md:flex-none md:max-w-[16rem] bg-surface-900 border border-surface-700 rounded-md text-xs font-mono text-emerald-400 px-2 py-1"></select>
           <button id="archive-btn" title="Archive session" class="hidden shrink-0 p-1.5 rounded-md bg-surface-800 border border-surface-700 text-zinc-300 hover:text-white" type="button"><svg viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7h18M5 7v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V7M9 11h6"/></svg></button>
+          <div id="session-menu-wrap" class="relative hidden shrink-0">
+            <button id="session-menu" type="button" class="inline-flex items-center justify-center p-1.5 rounded-md bg-surface-800 border border-surface-700 text-zinc-300 hover:text-white" aria-label="Session actions" aria-haspopup="menu" aria-expanded="false" aria-controls="session-menu-pop">
+              <svg viewBox="0 0 24 24" class="w-4 h-4" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/></svg>
+            </button>
+            <div id="session-menu-pop" role="menu" class="hidden absolute right-0 top-full z-30 mt-1 w-40 rounded-lg border border-surface-700 bg-surface-900 py-1 shadow-lg">
+              <button type="button" id="session-menu-rename" role="menuitem" class="flex w-full items-center px-3 py-2 text-left text-sm text-zinc-100 hover:bg-surface-800">Rename</button>
+              <button type="button" id="session-menu-archive" role="menuitem" class="flex w-full items-center px-3 py-2 text-left text-sm text-zinc-100 hover:bg-surface-800">Archive</button>
+            </div>
+          </div>
           <button id="new-session-btn" class="shrink-0 px-3 py-1.5 text-xs rounded-md bg-emerald-600 hover:bg-emerald-500 text-white whitespace-nowrap"><span class="sm:hidden">New</span><span class="hidden sm:inline">New Session</span></button>
         </div>
       </header>
@@ -352,7 +372,13 @@
       </div>
       <dl id="repo-info-facts" class="text-xs"></dl>
       <div>
-        <h4 class="text-[11px] uppercase tracking-wide text-zinc-500 mb-2">Sessions</h4>
+        <div class="flex items-center justify-between gap-2 mb-2">
+          <h4 class="text-[11px] uppercase tracking-wide text-zinc-500">Sessions</h4>
+          <button id="repo-archives" type="button" class="inline-flex items-center gap-1.5 shrink-0 px-2.5 py-1.5 rounded-lg bg-surface-800 border border-surface-700 text-xs text-zinc-200 hover:text-white hover:border-zinc-500">
+            <svg viewBox="0 0 24 24" class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 7h18M5 7v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V7M9 11h6"/></svg>
+            <span id="repo-archives-label">Archived sessions</span>
+          </button>
+        </div>
         <div id="repo-info-sessions" class="space-y-1"></div>
       </div>
       <div class="flex justify-between items-center gap-2 pt-1">
@@ -407,6 +433,11 @@
     </form>
   </div>
 
+  <div id="row-action-menu" role="menu" class="hidden fixed z-[70] w-40 rounded-lg border border-surface-700 bg-surface-900 py-1 shadow-lg">
+    <button type="button" id="row-menu-rename" role="menuitem" class="flex w-full items-center px-3 py-2.5 text-left text-sm text-zinc-100 hover:bg-surface-800">Rename</button>
+    <button type="button" id="row-menu-archive" role="menuitem" class="flex w-full items-center px-3 py-2.5 text-left text-sm text-zinc-100 hover:bg-surface-800">Archive</button>
+  </div>
+
   <div id="toast" class="hidden px-4 py-2.5 rounded-lg bg-surface-900/95 backdrop-blur-sm border border-amber-500/40 text-amber-200 text-xs flex items-start gap-3">
     <p id="toast-text" class="flex-1 break-words min-w-0 max-h-[40vh] overflow-y-auto"></p>
     <button id="toast-close" type="button" title="Dismiss" class="hidden shrink-0 text-amber-200 hover:text-white">✕</button>
@@ -416,7 +447,7 @@
   <script src="https://cdn.jsdelivr.net/npm/xterm-addon-fit@0.8.0/lib/xterm-addon-fit.min.js"></script>
   <script>
     const TEST_PROMPT = "test123";
-    const state = { email: "", repos: [], models: [], providers: null, host: null, usage: null, activeId: localStorage.getItem("ca-session") || "", openingId: "", openingPhase: "", cli: "cursor-cli", config: null, renaming: null };
+    const state = { email: "", repos: [], models: [], providers: null, host: null, usage: null, activeId: localStorage.getItem("ca-session") || "", openingId: "", openingPhase: "", cli: "cursor-cli", config: null, renaming: null, rowMenuId: "" };
     let renameRedraw = false;
     let renameCancel = false;
     let renameBusy = false;
@@ -867,9 +898,61 @@
       button.classList.remove("hidden");
       document.title = `${sessionName(session)} · Cloud Agent`;
     }
+    let sidebarPainting = false;
+    function closeRowMenu() {
+      state.rowMenuId = "";
+      const menu = document.getElementById("row-action-menu");
+      if (menu) menu.classList.add("hidden");
+      document.querySelectorAll("[data-session-more][aria-expanded='true']").forEach((button) => {
+        button.setAttribute("aria-expanded", "false");
+      });
+    }
+    function positionRowMenu() {
+      const menu = document.getElementById("row-action-menu");
+      if (!menu) return;
+      if (!state.rowMenuId || !phoneLayout()) {
+        if (state.rowMenuId) closeRowMenu();
+        return;
+      }
+      const button = document.querySelector(`[data-session-more="${CSS.escape(state.rowMenuId)}"]`);
+      if (!button) {
+        closeRowMenu();
+        return;
+      }
+      const kind = button.dataset.moreKind === "unarchive" ? "unarchive" : "archive";
+      const action = document.getElementById("row-menu-archive");
+      action.textContent = kind === "unarchive" ? "Unarchive" : "Archive";
+      action.dataset.kind = kind;
+      menu.dataset.id = state.rowMenuId;
+      menu.classList.remove("hidden");
+      const rect = button.getBoundingClientRect();
+      const width = menu.offsetWidth || 160;
+      const height = menu.offsetHeight || 88;
+      let left = Math.min(rect.right - width, window.innerWidth - width - 8);
+      if (left < 8) left = 8;
+      let top = rect.bottom + 4;
+      if (top + height > window.innerHeight - 8) top = Math.max(8, rect.top - height - 4);
+      menu.style.left = `${left}px`;
+      menu.style.top = `${top}px`;
+      button.setAttribute("aria-expanded", "true");
+    }
+    function setSessionMenu(open) {
+      const pop = document.getElementById("session-menu-pop");
+      const button = document.getElementById("session-menu");
+      if (!pop || !button) return;
+      pop.classList.toggle("hidden", !open);
+      button.setAttribute("aria-expanded", open ? "true" : "false");
+    }
+    function paintSessionMenu(show) {
+      const wrap = document.getElementById("session-menu-wrap");
+      if (!wrap) return;
+      wrap.classList.toggle("hidden", !show);
+      if (!show) setSessionMenu(false);
+    }
     function renderSidebar() {
       captureRename();
       renameRedraw = true;
+      sidebarPainting = true;
       try {
       const root = document.getElementById("sidebar-tree");
       const scroll = root.scrollTop;
@@ -883,6 +966,7 @@
       let shown = 0;
       const icon = (path) => `<svg viewBox="0 0 24 24" class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2">${path}</svg>`;
       const pencil = '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>';
+      const dots = `<svg viewBox="0 0 24 24" class="w-4 h-4" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/></svg>`;
       const sessionRows = (list, slug, path, archived) => (list || []).map((session) => {
         const selected = !archived && session.session_id === state.activeId;
         const opening = !archived && session.session_id === state.openingId;
@@ -912,12 +996,15 @@
             : `<button type="button" data-session="${esc(session.session_id)}" aria-busy="${opening ? "true" : "false"}" class="flex-1 min-w-0 text-left px-1 py-1 text-xs"><div class="flex items-center gap-2">${marker}${name}</div><div class="pl-4 mt-1 text-[10px] font-mono ${metaTone}">${meta}</div></button>`;
         const renameBtn = editing
           ? ""
-          : `<button type="button" data-rename="${esc(session.session_id)}" title="Rename" aria-label="Rename session" class="mt-1 p-1 rounded text-zinc-500 hover:text-zinc-200 hover:bg-surface-700">${icon(pencil)}</button>`;
+          : `<button type="button" data-rename="${esc(session.session_id)}" title="Rename" aria-label="Rename session" class="session-row-icon mt-1 p-1 rounded text-zinc-500 hover:text-zinc-200 hover:bg-surface-700">${icon(pencil)}</button>`;
         const archiveBtn = archived
-          ? `<button type="button" data-unarchive="${esc(session.session_id)}" title="Unarchive" aria-label="Unarchive session" class="mt-1 p-1 rounded text-zinc-500 hover:text-zinc-200 hover:bg-surface-700">${icon('<path d="M4 8h16"/><path d="M6 8v11a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V8"/><path d="M12 3v8"/><path d="m9 6 3-3 3 3"/>')}</button>`
-          : `<button type="button" data-archive="${esc(session.session_id)}" title="Archive" class="mt-1 p-1 rounded text-zinc-500 hover:text-zinc-200 hover:bg-surface-700">${icon('<path d="M3 7h18M5 7v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V7M9 11h6"/>')}</button>`;
+          ? `<button type="button" data-unarchive="${esc(session.session_id)}" title="Unarchive" aria-label="Unarchive session" class="session-row-icon mt-1 p-1 rounded text-zinc-500 hover:text-zinc-200 hover:bg-surface-700">${icon('<path d="M4 8h16"/><path d="M6 8v11a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V8"/><path d="M12 3v8"/><path d="m9 6 3-3 3 3"/>')}</button>`
+          : `<button type="button" data-archive="${esc(session.session_id)}" title="Archive" aria-label="Archive session" class="session-row-icon mt-1 p-1 rounded text-zinc-500 hover:text-zinc-200 hover:bg-surface-700">${icon('<path d="M3 7h18M5 7v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V7M9 11h6"/>')}</button>`;
+        const moreBtn = editing
+          ? ""
+          : `<button type="button" data-session-more="${esc(session.session_id)}" data-more-kind="${archived ? "unarchive" : "archive"}" title="Session actions" aria-label="Session actions" aria-haspopup="menu" aria-expanded="${state.rowMenuId === session.session_id ? "true" : "false"}" aria-controls="row-action-menu" class="session-more mt-1 shrink-0 p-1 rounded text-zinc-500 hover:text-zinc-200 hover:bg-surface-700">${dots}</button>`;
         shown += 1;
-        return `<div class="flex items-start gap-1 ${rowTone} rounded-lg px-1.5 py-1">${main}${renameBtn}${archiveBtn}</div>`;
+        return `<div class="flex items-start gap-1 ${rowTone} rounded-lg px-1.5 py-1">${main}${renameBtn}${archiveBtn}${moreBtn}</div>`;
       }).join("");
       const nestChildren = (children) => {
         const nodes = (children || []).map((child) => ({ ...child, children: [] }));
@@ -986,6 +1073,8 @@
       } finally {
         renameRedraw = false;
         restoreRename();
+        positionRowMenu();
+        sidebarPainting = false;
       }
     }
     function renderHeader() {
@@ -1002,6 +1091,7 @@
         document.getElementById("cwd-label").textContent = state.openingId ? "Opening session…" : "Select a session to attach its tmux pane";
         document.getElementById("tmux-label").textContent = state.openingId || "";
         document.getElementById("archive-btn").classList.add("hidden");
+        paintSessionMenu(false);
         dot.className = state.openingId
           ? "w-2.5 h-2.5 rounded-full bg-emerald-400 shrink-0 animate-pulse"
           : "w-2.5 h-2.5 rounded-full bg-zinc-600 shrink-0";
@@ -1024,6 +1114,7 @@
         ? "w-2.5 h-2.5 rounded-full shrink-0 bg-emerald-400 animate-pulse"
         : `w-2.5 h-2.5 rounded-full shrink-0 ${colors[current.state] || "bg-zinc-500"}`;
       document.getElementById("archive-btn").classList.remove("hidden");
+      paintSessionMenu(true);
       document.getElementById("cwd-label").textContent = `${current.repo.local_path} (${current.branch})`;
       document.getElementById("tmux-label").textContent = current.session_id;
       fillModels(document.getElementById("model-select"), current.model, current.agent_cli, false);
@@ -1827,6 +1918,7 @@
       if (!sidebar) return;
       if (phoneLayout()) sidebar.setAttribute("aria-hidden", show ? "false" : "true");
       else sidebar.removeAttribute("aria-hidden");
+      if (!show && state.rowMenuId) closeRowMenu();
       if (show && !wasOpen) sidebar.querySelector("#sidebar-tree button")?.focus();
       else if (!show && wasOpen && toggle && sidebar.contains(document.activeElement)) toggle.focus();
     }
@@ -1836,7 +1928,13 @@
       const height = Math.round(vv ? vv.height : window.innerHeight);
       document.documentElement.style.setProperty("--app-height", `${Math.max(height, 1)}px`);
       if (phoneLayout()) window.scrollTo(0, 0);
-      if (!phoneLayout()) setNav(false);
+      if (!phoneLayout()) {
+        setNav(false);
+        setSessionMenu(false);
+        if (state.rowMenuId) closeRowMenu();
+      } else if (state.rowMenuId) {
+        positionRowMenu();
+      }
       syncMobileKeyboard();
       requestAnimationFrame(() => {
         if (!fit || !term) return;
@@ -2176,6 +2274,14 @@
         renderSidebar();
         return;
       }
+      if (!document.getElementById("session-menu-pop").classList.contains("hidden")) {
+        setSessionMenu(false);
+        return;
+      }
+      if (state.rowMenuId) {
+        closeRowMenu();
+        return;
+      }
       if (!document.getElementById("app-view").classList.contains("nav-open")) return;
       setNav(false);
     });
@@ -2202,8 +2308,19 @@
         await runSync(sync.dataset.syncRepo, sync.dataset.syncPath || "");
         return;
       }
+      const more = event.target.closest("[data-session-more]");
+      if (more) {
+        const id = more.dataset.sessionMore || "";
+        if (state.rowMenuId === id) closeRowMenu();
+        else {
+          state.rowMenuId = id;
+          positionRowMenu();
+        }
+        return;
+      }
       const rename = event.target.closest("[data-rename]");
       if (rename) {
+        closeRowMenu();
         beginRename(rename.dataset.rename, "sidebar");
         return;
       }
@@ -2214,17 +2331,9 @@
       }
       const archive = event.target.closest("[data-archive]");
       if (archive) {
+        closeRowMenu();
         try {
-          const wasActive = state.activeId === archive.dataset.archive;
-          const slug = findSessionRecord(archive.dataset.archive)?.slug || "";
-          await api(`/api/sessions/${encodeURIComponent(archive.dataset.archive)}/archive`, { method: "POST", body: {} });
-          if (wasActive) {
-            localStorage.removeItem("ca-session");
-            detachView();
-            writeRoute(slug, "", true);
-          }
-          toast("Session archived.");
-          await refresh();
+          await archiveSessionById(archive.dataset.archive);
         } catch (err) { toast(err.message, { sticky: true }); }
         return;
       }
@@ -2243,18 +2352,71 @@
         toast(err.message, { sticky: true });
       }
     });
-    document.getElementById("archive-btn").addEventListener("click", async () => {
+    async function archiveSessionById(id) {
+      if (!id) return;
+      const wasActive = state.activeId === id;
       const current = active();
-      if (!current) return;
-      try {
-        await api(`/api/sessions/${encodeURIComponent(current.session_id)}/archive`, { method: "POST", body: {} });
-        const slug = current.repo.slug;
+      const slug = findSessionRecord(id)?.slug || (current && current.session_id === id ? current.repo?.slug : "") || "";
+      await api(`/api/sessions/${encodeURIComponent(id)}/archive`, { method: "POST", body: {} });
+      if (wasActive) {
         localStorage.removeItem("ca-session");
         detachView();
         writeRoute(slug, "", true);
-        toast("Session archived.");
-        await refresh();
+      }
+      toast("Session archived.");
+      await refresh();
+    }
+    document.getElementById("archive-btn").addEventListener("click", async () => {
+      const current = active();
+      if (!current) return;
+      setSessionMenu(false);
+      try {
+        await archiveSessionById(current.session_id);
       } catch (err) { toast(err.message, { sticky: true }); }
+    });
+    document.getElementById("session-menu").addEventListener("click", () => {
+      const pop = document.getElementById("session-menu-pop");
+      setSessionMenu(pop.classList.contains("hidden"));
+    });
+    document.getElementById("session-menu-rename").addEventListener("click", () => {
+      const current = active();
+      setSessionMenu(false);
+      if (current) beginRename(current.session_id, "header");
+    });
+    document.getElementById("session-menu-archive").addEventListener("click", async () => {
+      const current = active();
+      setSessionMenu(false);
+      if (!current) return;
+      try {
+        await archiveSessionById(current.session_id);
+      } catch (err) { toast(err.message, { sticky: true }); }
+    });
+    document.getElementById("row-menu-rename").addEventListener("click", () => {
+      const id = state.rowMenuId;
+      closeRowMenu();
+      if (id) beginRename(id, "sidebar");
+    });
+    document.getElementById("row-menu-archive").addEventListener("click", async () => {
+      const id = state.rowMenuId;
+      const kind = document.getElementById("row-menu-archive").dataset.kind;
+      closeRowMenu();
+      if (!id) return;
+      try {
+        if (kind === "unarchive") await restoreArchivedSession(id);
+        else await archiveSessionById(id);
+      } catch (err) { toast(err.message, { sticky: true }); }
+    });
+    document.getElementById("sidebar-tree").addEventListener("scroll", () => {
+      if (sidebarPainting || !state.rowMenuId) return;
+      closeRowMenu();
+    }, { passive: true });
+    document.addEventListener("click", (event) => {
+      const wrap = document.getElementById("session-menu-wrap");
+      if (wrap && !wrap.contains(event.target)) setSessionMenu(false);
+      if (!state.rowMenuId) return;
+      if (event.target.closest("[data-session-more]")) return;
+      if (document.getElementById("row-action-menu")?.contains(event.target)) return;
+      closeRowMenu();
     });
     document.getElementById("model-select").addEventListener("change", async (event) => {
       const current = active();
@@ -2490,6 +2652,8 @@
       if (activeRows.length) parts.push(activeRows.map(line).join(""));
       if (archived.length) parts.push(`<p class="text-[10px] uppercase tracking-wide text-zinc-500 pt-2">Archived</p>${archived.map(line).join("")}`);
       document.getElementById("repo-info-sessions").innerHTML = parts.join("") || `<p class="text-zinc-500">No sessions for this repo.</p>`;
+      const label = document.getElementById("repo-archives-label");
+      if (label) label.textContent = archived.length ? `Archived sessions (${archived.length})` : "Archived sessions";
     }
     function repoNode(repo, path) {
       if (!path) return repo;
@@ -2507,6 +2671,9 @@
       const syncButton = document.getElementById("repo-sync");
       syncButton.dataset.slug = repo.slug;
       syncButton.dataset.path = path || "";
+      const archivesButton = document.getElementById("repo-archives");
+      archivesButton.dataset.slug = repo.slug;
+      archivesButton.dataset.path = path || "";
       syncButton.disabled = repo.clone_status !== "ready" || syncing.has(treeKey(repo.slug, path || ""));
       const github = document.getElementById("repo-github");
       github.href = `https://github.com/${repo.slug.split("/").map((part) => encodeURIComponent(part)).join("/")}`;
@@ -2545,6 +2712,11 @@
     document.getElementById("repo-badge").addEventListener("click", () => {
       const badge = document.getElementById("repo-badge");
       if (badge.dataset.slug) openRepoInfo(badge.dataset.slug, badge.dataset.path || "");
+    });
+    document.getElementById("repo-archives").addEventListener("click", () => {
+      const button = document.getElementById("repo-archives");
+      if (!button.dataset.slug) return;
+      openArchiveModal(button.dataset.slug, button.dataset.path || "");
     });
     document.getElementById("repo-sync").addEventListener("click", async () => {
       const button = document.getElementById("repo-sync");
