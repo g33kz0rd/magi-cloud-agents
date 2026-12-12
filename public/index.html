@@ -2648,10 +2648,9 @@
       const line = (session) => `<div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg border border-surface-800 px-3 py-2"><span class="truncate min-w-0 text-zinc-200">${esc(sessionName(session))}</span><span class="shrink-0 font-mono text-[10px] text-zinc-500">${esc(session.agent_cli)} · ${esc(session.state)}</span></div>`;
       const activeRows = repo.sessions || [];
       const archived = repo.archived_sessions || [];
-      const parts = [];
-      if (activeRows.length) parts.push(activeRows.map(line).join(""));
-      if (archived.length) parts.push(`<p class="text-[10px] uppercase tracking-wide text-zinc-500 pt-2">Archived</p>${archived.map(line).join("")}`);
-      document.getElementById("repo-info-sessions").innerHTML = parts.join("") || `<p class="text-zinc-500">No sessions for this repo.</p>`;
+      document.getElementById("repo-info-sessions").innerHTML = activeRows.length
+        ? activeRows.map(line).join("")
+        : `<p class="text-zinc-500">No sessions for this repo.</p>`;
       const label = document.getElementById("repo-archives-label");
       if (label) label.textContent = archived.length ? `Archived sessions (${archived.length})` : "Archived sessions";
     }
