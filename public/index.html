@@ -682,7 +682,7 @@
           renderHeader();
           writeRoute(found.slug, found.session.session_id, true);
           openArchiveModal(found.slug, found.workdir);
-          toast("That session is archived. Reopen it to attach the terminal.");
+          toast("That session is archived. Unarchive it to put it back in the list, or reopen it to attach the terminal.");
           return;
         }
         toast("Session not found.", { sticky: true });
@@ -918,7 +918,7 @@
           ? ""
           : `<button type="button" data-rename="${esc(session.session_id)}" title="Rename" aria-label="Rename session" class="mt-1 p-1 rounded text-zinc-500 hover:text-zinc-200 hover:bg-surface-700">${icon(pencil)}</button>`;
         const archiveBtn = archived
-          ? ""
+          ? `<button type="button" data-unarchive="${esc(session.session_id)}" title="Unarchive" aria-label="Unarchive session" class="mt-1 p-1 rounded text-zinc-500 hover:text-zinc-200 hover:bg-surface-700">${icon('<path d="M4 8h16"/><path d="M6 8v11a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V8"/><path d="M12 3v8"/><path d="m9 6 3-3 3 3"/>')}</button>`
           : `<button type="button" data-archive="${esc(session.session_id)}" title="Archive" class="mt-1 p-1 rounded text-zinc-500 hover:text-zinc-200 hover:bg-surface-700">${icon('<path d="M3 7h18M5 7v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V7M9 11h6"/>')}</button>`;
         shown += 1;
         return `<div class="flex items-start gap-1 ${rowTone} rounded-lg px-1.5 py-1">${main}${renameBtn}${archiveBtn}</div>`;
@@ -2212,6 +2212,11 @@
         beginRename(rename.dataset.rename, "sidebar");
         return;
       }
+      const unarchive = event.target.closest("[data-unarchive]");
+      if (unarchive) {
+        await onUnarchiveClick(unarchive);
+        return;
+      }
       const archive = event.target.closest("[data-archive]");
       if (archive) {
         try {
@@ -2626,12 +2631,46 @@
           <div class="text-[10px] font-mono text-zinc-500">${esc(session.agent_cli)} · ${esc(session.updated_at || "")}</div>
         </div>
         ${editing ? "" : `<button data-rename-archive="${esc(session.session_id)}" class="px-2 py-1 rounded bg-surface-800 text-zinc-200" type="button">Rename</button>`}
+        <button data-unarchive="${esc(session.session_id)}" class="px-2 py-1 rounded bg-surface-800 text-zinc-200" type="button">Unarchive</button>
         <button data-reopen="${esc(session.session_id)}" class="px-2 py-1 rounded bg-emerald-600 text-white" type="button">Reopen</button>
       </div>`;
       }).join("") : `<p class="text-zinc-500">No archived sessions for this repo.</p>`;
       modal.classList.remove("hidden");
     }
+    let restoringArchive = "";
+    async function restoreArchivedSession(id) {
+      if (!id || restoringArchive === id) return;
+      restoringArchive = id;
+      try {
+        await api(`/api/sessions/${encodeURIComponent(id)}/unarchive`, { method: "POST", body: {} });
+        toast("Session unarchived.");
+        await refresh();
+        const found = findSessionRecord(id);
+        if (found && revealTree(found.slug, found.workdir)) renderSidebar();
+        scrollToSession(id);
+      } finally {
+        if (restoringArchive === id) restoringArchive = "";
+      }
+    }
+    async function onUnarchiveClick(button) {
+      if (!button || button.disabled) return;
+      const label = button.childElementCount ? "" : button.textContent;
+      button.disabled = true;
+      if (label) button.textContent = "Restoring…";
+      try {
+        await restoreArchivedSession(button.dataset.unarchive);
+      } catch (err) {
+        button.disabled = false;
+        if (label && button.isConnected) button.textContent = label;
+        toast(err.message, { sticky: true });
+      }
+    }
     document.getElementById("archive-list").addEventListener("click", async (event) => {
+      const unarchive = event.target.closest("[data-unarchive]");
+      if (unarchive) {
+        await onUnarchiveClick(unarchive);
+        return;
+      }
       const rename = event.target.closest("[data-rename-archive]");
       if (rename) {
         beginRename(rename.dataset.renameArchive, "archive");

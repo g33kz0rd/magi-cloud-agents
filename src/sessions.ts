@@ -455,6 +455,15 @@ export async function archiveSession(id: string): Promise<ReturnType<typeof publ
   return publicSession(requireSession(id));
 }
 
+/** Put an archived session back in the live list without starting its CLI. */
+export function unarchiveSession(id: string): ReturnType<typeof publicSession> {
+  const row = requireSession(id);
+  if (row.state !== "archived") return publicSession(row);
+  // Archive already killed tmux. Suspended stays listed, and a missing pane is not treated as a crash.
+  setState(row.id, "suspended", "");
+  return publicSession(requireSession(id));
+}
+
 export async function suspendSession(id: string): Promise<ReturnType<typeof publicSession>> {
   const row = requireSession(id);
   if (row.state !== "working" && row.state !== "waiting") return publicSession(requireSession(id));
