@@ -4,7 +4,18 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { cleanRelative, ignorePlanDir, listNestedGitRepos, nestedGitDir, syncDefaultBranch } from "./git.js";
+import {
+  GIT_IDENTITY_EMAIL,
+  GIT_IDENTITY_NAME,
+  cleanRelative,
+  clearAgentGitIdentity,
+  ensureGitIdentity,
+  gitIdentityEnv,
+  ignorePlanDir,
+  listNestedGitRepos,
+  nestedGitDir,
+  syncDefaultBranch,
+} from "./git.js";
 
 const gitEnv = {
   ...process.env,
@@ -138,5 +149,43 @@ test("syncDefaultBranch prefers main when origin HEAD is another branch", async 
     assert.equal(fs.readFileSync(path.join(clone, "README"), "utf8"), "main\n");
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("git identity is Marco Paolantonio Pavan for author and committer", () => {
+  const env = gitIdentityEnv();
+  assert.equal(env.GIT_AUTHOR_NAME, GIT_IDENTITY_NAME);
+  assert.equal(env.GIT_AUTHOR_EMAIL, GIT_IDENTITY_EMAIL);
+  assert.equal(env.GIT_COMMITTER_NAME, GIT_IDENTITY_NAME);
+  assert.equal(env.GIT_COMMITTER_EMAIL, GIT_IDENTITY_EMAIL);
+  assert.equal(GIT_IDENTITY_NAME, "Marco Paolantonio Pavan");
+  assert.equal(GIT_IDENTITY_EMAIL, "g33kz0rd@gmail.com");
+});
+
+test("ensureGitIdentity writes the global author and leaves another local author in place", async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "git-id-"));
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), "git-id-repo-"));
+  try {
+    await ensureGitIdentity(home);
+    const read = (key: string) =>
+      execFileSync("git", ["config", "--global", "--get", key], {
+        env: { ...process.env, HOME: home },
+        encoding: "utf8",
+      }).trim();
+    assert.equal(read("user.name"), GIT_IDENTITY_NAME);
+    assert.equal(read("user.email"), GIT_IDENTITY_EMAIL);
+    git(repo, ["init"]);
+    git(repo, ["config", "user.name", "Charli Paolan N22"]);
+    git(repo, ["config", "user.email", "charlipaolan@gmail.com"]);
+    await clearAgentGitIdentity(repo);
+    assert.equal(git(repo, ["config", "--local", "--get", "user.name"]).trim(), "Charli Paolan N22");
+    git(repo, ["config", "user.name", "OpenCode Agent"]);
+    git(repo, ["config", "user.email", "agent@opencode.dev"]);
+    await clearAgentGitIdentity(repo);
+    assert.throws(() => git(repo, ["config", "--local", "--get", "user.name"]));
+    assert.throws(() => git(repo, ["config", "--local", "--get", "user.email"]));
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(repo, { recursive: true, force: true });
   }
 });

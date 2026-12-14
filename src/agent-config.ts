@@ -1,11 +1,14 @@
 import fs from "node:fs";
 import path from "node:path";
+import { GIT_IDENTITY_EMAIL, GIT_IDENTITY_NAME } from "./git.js";
 
 export const DEFAULT_BRANCH_RULE = `# Default branch
 
 Work on the repository default branch. That branch is \`main\`, or \`master\` when \`master\` is the default. Do not create a branch. Do not open a pull request.
 
 Commit on that branch. Push to \`origin\` as soon as the change works.
+
+Every commit and merge is authored and committed by ${GIT_IDENTITY_NAME} <${GIT_IDENTITY_EMAIL}>. Do not set another author or committer. Do not change git user.name or user.email.
 `;
 
 export function ensureAgentConfigs(home = process.env.HOME || "/home/gik"): void {

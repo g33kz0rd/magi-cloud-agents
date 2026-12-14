@@ -3,6 +3,53 @@ import path from "node:path";
 import { classifyGit, validBranch, type RepoSyncStatus } from "./classify.js";
 import { run } from "./proc.js";
 
+/** GitHub account g33kz0rd. Commits and merges record this person. */
+export const GIT_IDENTITY_NAME = "Marco Paolantonio Pavan";
+export const GIT_IDENTITY_EMAIL = "g33kz0rd@gmail.com";
+
+const AGENT_IDENTITY_EMAILS = new Set([
+  "agent@opencode.dev",
+  "opencode@example.com",
+  "cursoragent@cursor.com",
+  "opencode-agent[bot]@users.noreply.github.com",
+]);
+
+const AGENT_IDENTITY_NAMES = new Set([
+  "opencode agent",
+  "openagent",
+  "opencode-agent[bot]",
+  "cursor agent",
+]);
+
+export function gitIdentityEnv(): Record<string, string> {
+  return {
+    GIT_AUTHOR_NAME: GIT_IDENTITY_NAME,
+    GIT_AUTHOR_EMAIL: GIT_IDENTITY_EMAIL,
+    GIT_COMMITTER_NAME: GIT_IDENTITY_NAME,
+    GIT_COMMITTER_EMAIL: GIT_IDENTITY_EMAIL,
+  };
+}
+
+/** Write the global author so a checkout with no identity still commits as this person. */
+export async function ensureGitIdentity(home = process.env.HOME || "/home/gik"): Promise<void> {
+  const env = { HOME: home };
+  const name = await run("git", ["config", "--global", "user.name", GIT_IDENTITY_NAME], { timeoutMs: 10_000, env });
+  if (name.code !== 0) throw new Error((name.stderr || name.stdout || "git config user.name failed").trim());
+  const email = await run("git", ["config", "--global", "user.email", GIT_IDENTITY_EMAIL], { timeoutMs: 10_000, env });
+  if (email.code !== 0) throw new Error((email.stderr || email.stdout || "git config user.email failed").trim());
+}
+
+/** Drop a local OpenCode or Cursor author so it cannot override the global identity. */
+export async function clearAgentGitIdentity(dir: string): Promise<void> {
+  const email = await run("git", ["config", "--local", "--get", "user.email"], { cwd: dir, timeoutMs: 10_000 });
+  const name = await run("git", ["config", "--local", "--get", "user.name"], { cwd: dir, timeoutMs: 10_000 });
+  const emailValue = email.code === 0 ? email.stdout.trim().toLowerCase() : "";
+  const nameValue = name.code === 0 ? name.stdout.trim().toLowerCase() : "";
+  if (!AGENT_IDENTITY_EMAILS.has(emailValue) && !AGENT_IDENTITY_NAMES.has(nameValue)) return;
+  if (emailValue) await run("git", ["config", "--local", "--unset-all", "user.email"], { cwd: dir, timeoutMs: 10_000 });
+  if (nameValue) await run("git", ["config", "--local", "--unset-all", "user.name"], { cwd: dir, timeoutMs: 10_000 });
+}
+
 export interface GitStatus {
   status: RepoSyncStatus;
   branch: string | null;

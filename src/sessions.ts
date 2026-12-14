@@ -9,7 +9,7 @@ import { validBranch } from "./classify.js";
 import { config } from "./context.js";
 import { db } from "./db.js";
 import { HttpError } from "./errors.js";
-import { cleanRelative, defaultBranchName, ignorePlanDir, nestedGitDir } from "./git.js";
+import { cleanRelative, clearAgentGitIdentity, defaultBranchName, ensureGitIdentity, gitIdentityEnv, ignorePlanDir, nestedGitDir } from "./git.js";
 import { run } from "./proc.js";
 import { assertModelAllowed, defaultAgent, defaultModel, providerEnv, resolveCatalogModel } from "./providers.js";
 import { findRepo, type RepoRow } from "./repos.js";
@@ -276,9 +276,12 @@ async function launch(
   fs.mkdirSync(dir, { recursive: true });
   const envFile = path.join(dir, "env");
   const script = path.join(dir, "launch.sh");
+  await ensureGitIdentity();
+  await clearAgentGitIdentity(repoDir);
   const injected = providerEnv();
   const env = {
     ...injected,
+    ...gitIdentityEnv(),
     ...(cli === "cursor-cli" ? cursorLocalEnv() : {}),
     PROD_SERVER_URL: repo.prod_url,
     ...(repo.dev_url ? { DEV_SERVER_URL: repo.dev_url } : {}),

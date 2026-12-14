@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { ensureAgentConfigs } from "./agent-config.js";
+import { ensureGitIdentity } from "./git.js";
 import { buildApp } from "./app.js";
 import { loadConfig } from "./config.js";
 import { setConfig } from "./context.js";
@@ -16,6 +17,7 @@ fs.mkdirSync(path.join(cfg.dataDir, "sessions"), { recursive: true });
 openDb(path.join(cfg.dataDir, "cloud-agent.db"));
 
 ensureAgentConfigs();
+await ensureGitIdentity();
 fs.rmSync(path.join(cfg.dataDir, "setup-token"), { force: true });
 await reconcileSessions();
 pumpJobs();
