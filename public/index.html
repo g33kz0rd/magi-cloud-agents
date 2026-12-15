@@ -60,7 +60,9 @@
       -webkit-user-select: text;
     }
     .html-page h2 { margin: 1.4rem 0 0.55rem; color: #fafaf9; font-size: 1.35rem; font-weight: 600; line-height: 1.3; }
-    .html-page p { margin: 0.7rem 0; }
+    .html-page p { margin: 0.55rem 0; }
+    .html-user { margin: 0.85rem 0; padding: 0.55rem 0.85rem; border-left: 3px solid #34d399; background: #18181c; border-radius: 0.5rem; }
+    .html-note { margin: 0.25rem 0; color: #a1a1aa; font-size: 0.82rem; line-height: 1.4; }
     .html-page a { color: #7dd3fc; text-decoration: underline; text-underline-offset: 2px; }
     .html-page a:hover { color: #e0f2fe; }
     .html-page strong { color: #fafaf9; font-weight: 600; }
@@ -2058,8 +2060,14 @@
       else if (!show && wasOpen && toggle && sidebar.contains(document.activeElement)) toggle.focus();
     }
     let viewportResizeTimer = 0;
+    let resizeSendTimer = 0;
     let lastPtyCols = 0;
     let lastPtyRows = 0;
+    let fittedBox = { w: 0, h: 0 };
+    function clearFitTimers() {
+      clearTimeout(viewportResizeTimer);
+      clearTimeout(resizeSendTimer);
+    }
     function syncViewport() {
       const vv = window.visualViewport;
       const height = Math.round(vv ? vv.height : window.innerHeight);
@@ -2095,23 +2103,35 @@
     }
     function fitTerminalNow() {
       if (!fit || !term || htmlViewActive() || !terminalReady()) return;
-      const size = phoneLayout() ? 12 : 13;
-      if (term.options.fontSize !== size) term.options.fontSize = size;
-      fit.fit();
+      const box = document.getElementById("terminal-wrap");
+      const width = box ? box.clientWidth : 0;
+      const height = box ? box.clientHeight : 0;
+      const settled = Boolean(fittedBox.w) && Math.abs(width - fittedBox.w) < 8 && Math.abs(height - fittedBox.h) < 8;
+      if (!settled) {
+        const size = phoneLayout() ? 12 : 13;
+        if (term.options.fontSize !== size) term.options.fontSize = size;
+        const proposed = typeof fit.proposeDimensions === "function" ? fit.proposeDimensions() : null;
+        if (!proposed || proposed.cols < 10 || proposed.rows < 4) return;
+        const flicker = lastPtyCols && Math.abs(proposed.cols - lastPtyCols) <= 1 && Math.abs(proposed.rows - lastPtyRows) <= 1;
+        if (!flicker && (term.cols !== proposed.cols || term.rows !== proposed.rows)) fit.fit();
+        fittedBox = { w: width, h: height };
+      }
       if (term.cols < 10 || term.rows < 4) return;
       if (term.cols === lastPtyCols && term.rows === lastPtyRows) return;
-      clearTimeout(viewportResizeTimer);
-      viewportResizeTimer = setTimeout(sendResize, 30);
+      clearTimeout(resizeSendTimer);
+      resizeSendTimer = setTimeout(sendResize, 160);
     }
     function fitTerminalSoon() {
       if (htmlViewActive()) return;
-      fitTerminalNow();
-      requestAnimationFrame(() => {
+      fittedBox = { w: 0, h: 0 };
+      clearTimeout(viewportResizeTimer);
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        if (!terminalReady()) {
+          viewportResizeTimer = setTimeout(fitTerminalNow, 180);
+          return;
+        }
         fitTerminalNow();
-        requestAnimationFrame(fitTerminalNow);
-      });
-      setTimeout(fitTerminalNow, 80);
-      setTimeout(fitTerminalNow, 240);
+      }));
     }
     function htmlPref() {
       try {
@@ -2148,7 +2168,6 @@
         else terminal.removeAttribute("aria-hidden");
       }
       if (on) requestAnimationFrame(fitHtmlScreen);
-      else fitTerminalNow();
     }
     function sameRun(run, style) {
       return run.bold === style.bold && run.italic === style.italic && run.inverse === style.inverse && run.dim === style.dim && run.href === style.href;
@@ -2269,7 +2288,7 @@
     }
     function lockHtmlSize() {
       const api = window.TerminalHtml;
-      clearTimeout(viewportResizeTimer);
+      clearFitTimers();
       lastPtyCols = 0;
       lastPtyRows = 0;
       if (!api || !term) return;
@@ -2293,8 +2312,10 @@
         if (badge) badge.textContent = "tmux attached";
       }
       resetHtmlPage();
+      clearFitTimers();
       lastPtyCols = 0;
       lastPtyRows = 0;
+      fittedBox = { w: 0, h: 0 };
       fitTerminalSoon();
       if (term && term.rows > 0) term.refresh(0, term.rows - 1);
     }
@@ -2348,6 +2369,7 @@
           document.getElementById("pty-badge").textContent = "tmux attached";
           lastPtyCols = 0;
           lastPtyRows = 0;
+          fittedBox = { w: 0, h: 0 };
           fitTerminalSoon();
         }
         focusTerm();
@@ -2703,7 +2725,8 @@
       const terminalWrap = document.getElementById("terminal-wrap");
       if (terminalWrap) new ResizeObserver(() => {
         if (htmlViewActive()) return;
-        fitTerminalNow();
+        clearTimeout(viewportResizeTimer);
+        viewportResizeTimer = setTimeout(fitTerminalNow, 120);
       }).observe(terminalWrap);
     }
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => {

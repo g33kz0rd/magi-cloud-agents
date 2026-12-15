@@ -13,7 +13,7 @@ const MAX_STRING = 8_000;
 export type PageInline = { text: string; bold?: boolean; italic?: boolean; href?: string };
 export type PageButton = { label: string; cmd: string; col: number; row: number };
 export type PageBlock =
-  | { kind: "title" | "paragraph"; inlines: PageInline[] }
+  | { kind: "title" | "paragraph" | "user" | "note"; inlines: PageInline[] }
   | { kind: "code"; text: string }
   | { kind: "actions"; items: PageButton[] }
   | { kind: "input"; label: string; value: string; placeholder: string; col: number; row: number; multiline: boolean };
@@ -80,10 +80,10 @@ function cleanInlines(value: unknown): PageInline[] {
 function cleanBlock(value: unknown): PageBlock | null {
   if (!value || typeof value !== "object") return null;
   const raw = value as { kind?: unknown; inlines?: unknown; text?: unknown; items?: unknown; label?: unknown; value?: unknown; placeholder?: unknown; col?: unknown; row?: unknown; multiline?: unknown };
-  if (raw.kind === "title" || raw.kind === "paragraph") {
+  if (raw.kind === "title" || raw.kind === "paragraph" || raw.kind === "user" || raw.kind === "note") {
     const inlines = cleanInlines(raw.inlines);
     if (!inlines.length) return null;
-    return { kind: raw.kind, inlines };
+    return { kind: raw.kind, inlines } as PageBlock;
   }
   if (raw.kind === "code") {
     const text = cleanString(raw.text, MAX_STRING);

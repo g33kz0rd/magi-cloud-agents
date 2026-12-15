@@ -134,6 +134,35 @@ test("button labels and field edits become terminal keys", () => {
   assert.equal(html.fieldKeys("", "hi", false), "hi");
 });
 
+test("a cursor screen keeps the transcript and drops the clock and the status bar", () => {
+  const page = html.pageFromLines([
+    { runs: [{ text: "is chosen and when the size is          9:29 PM" }] },
+    { runs: [{ text: "recalculated. Shift+Enter keeps a line break." }] },
+    { runs: [{ text: "> you forgot the input so i can prompt" }] },
+    { runs: [{ text: "used to happen when i clicked the session" }] },
+    { runs: [{ text: "" }] },
+    { runs: [{ text: "◆ Thought for 1m23s The prompt box is missing when the screen redraws." }] },
+    { runs: [{ text: "◆ Explored 4 files, 3 searches >" }] },
+    { runs: [{ text: "HTML is not hardened     ▼ Stashed › Grok 4.7 (high) · always-approve Shift+Tab:mode Ctrl+x:shortcuts" }] },
+    { runs: [{ text: "[sess_8cf30:cursor-cli* \"Cursor HTML page togg\" 22:39 15-Dec" }] },
+  ], { cursorRow: -1, rows: 64 });
+  assert.equal(page.text.includes("9:29"), false);
+  assert.equal(page.text.includes("Shift+Tab"), false);
+  assert.equal(page.text.includes("sess_"), false);
+  assert.equal(page.text.includes("Stashed"), false);
+  assert.match(page.text, /is chosen and when the size is recalculated\./);
+  assert.match(page.text, /Shift\+Enter keeps a line break/);
+  const user = page.blocks.find((block) => block.kind === "user");
+  assert.equal(user?.inlines?.map((inline) => inline.text).join(""), "you forgot the input so i can prompt used to happen when i clicked the session");
+  const note = page.blocks.find((block) => block.kind === "note");
+  assert.equal(note?.inlines?.[0]?.text, "Thought for 1m23s");
+  assert.match(page.text, /prompt box is missing/);
+  const rendered = html.renderPage(page);
+  assert.match(rendered, /class="html-user"/);
+  assert.match(rendered, /class="html-note"/);
+  assert.equal(rendered.includes("Shift+Tab"), false);
+});
+
 test("the page serves the html view toggle from both copies", () => {
   const web = fs.readFileSync(path.join(root, "web", "index.html"), "utf8");
   const pub = fs.readFileSync(path.join(root, "public", "index.html"), "utf8");
@@ -145,5 +174,7 @@ test("the page serves the html view toggle from both copies", () => {
   assert.match(web, /id="html-composer"/);
   assert.match(web, /html-field/);
   assert.match(web, /fitTerminalSoon/);
+  assert.match(web, /resizeSendTimer/);
+  assert.match(web, /html-user/);
   assert.match(web, /200×64/);
 });

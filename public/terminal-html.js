@@ -302,6 +302,131 @@
     return saw;
   }
 
+  function takeChars(inlines, count) {
+    const out = [];
+    let left = count;
+    for (let i = 0; i < inlines.length && left > 0; i += 1) {
+      const inline = inlines[i];
+      if (inline.text.length <= left) {
+        out.push(inline);
+        left -= inline.text.length;
+      } else {
+        out.push({ ...inline, text: inline.text.slice(0, left) });
+        left = 0;
+      }
+    }
+    return trimInlines(out);
+  }
+
+  function skipChars(inlines, count) {
+    const out = [];
+    let skip = count;
+    for (let i = 0; i < inlines.length; i += 1) {
+      const inline = inlines[i];
+      if (skip >= inline.text.length) {
+        skip -= inline.text.length;
+        continue;
+      }
+      out.push(skip > 0 ? { ...inline, text: inline.text.slice(skip) } : inline);
+      skip = 0;
+    }
+    return trimInlines(out);
+  }
+
+  function lastGap(text) {
+    const re = /\s{3,}/g;
+    let at = -1;
+    let match = re.exec(text);
+    while (match) {
+      at = match.index;
+      match = re.exec(text);
+    }
+    return at;
+  }
+
+  function cutInlines(inlines, count) {
+    const out = [];
+    let left = count;
+    for (let i = 0; i < inlines.length && left > 0; i += 1) {
+      const inline = inlines[i];
+      if (inline.text.length <= left) {
+        out.push(inline);
+        left -= inline.text.length;
+      } else {
+        out.push({ ...inline, text: inline.text.slice(0, left) });
+        left = 0;
+      }
+    }
+    return out;
+  }
+
+  function columnSplit(inlines) {
+    const text = inlineText(inlines);
+    const cut = lastGap(text);
+    if (cut < 1) return { inlines, side: "" };
+    return { inlines: takeChars(inlines, cut), side: text.slice(cut).trim() };
+  }
+
+  function sideIsMeta(side) {
+    if (!side) return false;
+    if (isChrome(side) || /^\d{1,2}:\d{2}\s*(?:AM|PM)?$/.test(side)) return true;
+    if (/^[▼▸]/.test(side) && /(?:Stashed|Shift\+Tab|cursor-cli|shortcut)/.test(side)) return true;
+    return false;
+  }
+
+  function stripLineMeta(inlines) {
+    const text = inlineText(inlines);
+    const trimmed = text.trim();
+    if (!trimmed || /^\d{1,2}:\d{2}\s*(?:AM|PM)?$/.test(trimmed) || isChrome(trimmed)) return { inlines: [], cut: true };
+    const clock = text.match(/^(.*\S)\s{2,}(\d{1,2}:\d{2}\s*(?:AM|PM)?)\s*$/);
+    if (clock) return { inlines: cutInlines(inlines, clock[1].length), cut: true };
+    const gap = lastGap(text);
+    if (gap > 0 && sideIsMeta(text.slice(gap).trim())) return { inlines: cutInlines(inlines, gap), cut: true };
+    const footer = text.search(/\s{2,}▼|\s+Shift\+Tab:|\s+\[sess_[0-9a-f]/i);
+    if (footer > 0) return { inlines: cutInlines(inlines, footer), cut: true };
+    return { inlines, cut: false };
+  }
+
+  function isChrome(text) {
+    const line = String(text || "").replace(/\s+/g, " ").trim();
+    if (!line) return false;
+    if (/Shift\+Tab/.test(line) && /Ctrl\+/.test(line)) return true;
+    if (/always-approve/.test(line) && /shortcut/i.test(line)) return true;
+    if (/\bsess_[0-9a-f]{4,}\b/i.test(line) && /cursor-cli/.test(line)) return true;
+    if (/^sess_[0-9a-f]/i.test(line)) return true;
+    if (/\bStashed\b/.test(line) && /(?:Grok|Shift\+|shortcut|cursor-cli|always-approve)/.test(line)) return true;
+    return false;
+  }
+
+  function isNote(text) {
+    const line = String(text || "").trim();
+    if (/^[◆•▸▼]\s*(?:Thought for|Explored|Edited|Searched|Read|Ran)\b/.test(line)) return true;
+    if (/^(?:Thought for \d|Explored \d|Edited \d|Searched \d|Read \d|Read \S*[/.]\S*|Ran \d)/.test(line)) return true;
+    return false;
+  }
+
+  function asUser(inlines) {
+    const text = inlineText(inlines);
+    const match = text.match(/^\s*[>❯]\s+/);
+    if (!match || !text.slice(match[0].length).trim()) return null;
+    return skipChars(inlines, match[0].length);
+  }
+
+  function noteText(value) {
+    return String(value || "").replace(/^[◆•▸▼]\s*/, "").replace(/\s+[>›»]\s*$/, "").trim();
+  }
+
+  function leadNote(inlines) {
+    const text = inlineText(inlines);
+    const match = text.match(/^(\s*(?:[◆•▸▼]\s*)?(?:Thought for .{1,40}|Explored .{1,80}|Edited .{1,80}|Searched .{1,50}|Read .{1,40}|Ran .{1,40}))\s+(?=[A-Z])([\s\S]+)$/);
+    if (!match || !isNote(match[1].trim())) return null;
+    const rest = skipChars(inlines, match[1].length);
+    if (inlineText(rest).trim().length < 8) return null;
+    const label = noteText(match[1]);
+    if (!label) return null;
+    return { note: [{ text: label }], rest };
+  }
+
   function fieldLabel(blocks) {
     const prev = blocks[blocks.length - 1];
     if (!prev || (prev.kind !== "paragraph" && prev.kind !== "title")) return "Message";
@@ -323,12 +448,25 @@
       else logical.push({ parts: [physical[i]] });
     }
     const blocks = [];
+    let separated = true;
     let codeOpen = false;
     const codeLines = [];
     function flushCode() {
       if (!codeLines.length) return;
       blocks.push({ kind: "code", text: codeLines.join("\n") });
       codeLines.length = 0;
+      separated = true;
+    }
+    function pushJoined(kind, body) {
+      const next = trimInlines(body);
+      if (!inlineText(next).trim()) return;
+      const prev = blocks[blocks.length - 1];
+      if (!separated && prev && prev.kind === kind && Array.isArray(prev.inlines)) {
+        const tail = prev.inlines[prev.inlines.length - 1];
+        if (tail && !/\s$/.test(tail.text)) prev.inlines.push({ text: " " });
+        prev.inlines.push(...next);
+      } else blocks.push({ kind, inlines: next });
+      separated = false;
     }
     for (let i = 0; i < logical.length; i += 1) {
       const parts = logical[i].parts;
@@ -341,7 +479,9 @@
         const found = findButtons(chars, parts[p].row);
         scanned.push({ chars, covered: found.covered, buttons: found.buttons });
         buttons.push(...found.buttons);
-        inlines.push(...proseInlines(chars, found.covered));
+        const piece = stripLineMeta(proseInlines(chars, found.covered));
+        inlines.push(...piece.inlines);
+        if (piece.cut && piece.inlines.length && p < parts.length - 1) inlines.push({ text: " " });
         if (parts[p].row === cursorRow) cursorPart = scanned[scanned.length - 1];
       }
       const prose = trimInlines(inlines);
@@ -375,9 +515,13 @@
           && !field.placeholder;
         if (boxOnly || !wantsInput(field, cursorRow, rowCount, buttons.length)) field = null;
       }
-      if (!proseText && !buttons.length && !field) continue;
+      if (!proseText && !buttons.length && !field) {
+        separated = true;
+        continue;
+      }
       if (field) {
         flushCode();
+        separated = true;
         blocks.push({
           kind: "input",
           label: fieldLabel(blocks),
@@ -392,17 +536,42 @@
       }
       if (!proseText && buttons.length) {
         flushCode();
+        separated = true;
         blocks.push({ kind: "actions", items: buttons.map(publicButton) });
         continue;
       }
-      if (parts.length === 1 && isTitle(parts[0], prose, buttons)) {
-        flushCode();
-        blocks.push({ kind: "title", inlines: prose });
+      flushCode();
+      const split = columnSplit(prose);
+      const body = !split.side || sideIsMeta(split.side) ? split.inlines : prose;
+      const bodyText = inlineText(body).trim();
+      if (isChrome(bodyText) || isChrome(proseText)) {
+        separated = true;
+        if (buttons.length) blocks.push({ kind: "actions", items: buttons.map(publicButton) });
         continue;
       }
-      flushCode();
-      if (proseText) blocks.push({ kind: "paragraph", inlines: prose });
-      if (buttons.length) blocks.push({ kind: "actions", items: buttons.map(publicButton) });
+      const user = asUser(body);
+      if (user && user.length) pushJoined("user", user);
+      else {
+        const lead = leadNote(body);
+        if (lead) {
+          blocks.push({ kind: "note", inlines: lead.note });
+          separated = true;
+          if (inlineText(lead.rest).trim()) pushJoined("paragraph", lead.rest);
+        } else if (isNote(bodyText)) {
+          const label = noteText(bodyText);
+          blocks.push({ kind: "note", inlines: [{ text: label || bodyText }] });
+          separated = false;
+        } else if (!separated && blocks.length && blocks[blocks.length - 1].kind === "user" && !(parts.length === 1 && isTitle(parts[0], body, buttons))) {
+          pushJoined("user", body);
+        } else if (parts.length === 1 && isTitle(parts[0], body, buttons)) {
+          blocks.push({ kind: "title", inlines: trimInlines(body) });
+          separated = true;
+        } else if (bodyText) pushJoined("paragraph", body);
+      }
+      if (buttons.length) {
+        blocks.push({ kind: "actions", items: buttons.map(publicButton) });
+        separated = true;
+      }
     }
     flushCode();
     const text = blocks.map(blockPlain).join("\n").trim();
@@ -454,6 +623,8 @@
     for (let i = 0; i < blocks.length; i += 1) {
       const block = blocks[i];
       if (block.kind === "title") parts.push(`<h2>${renderInlines(block.inlines)}</h2>`);
+      else if (block.kind === "user") parts.push(`<p class="html-user">${renderInlines(block.inlines)}</p>`);
+      else if (block.kind === "note") parts.push(`<p class="html-note">${renderInlines(block.inlines)}</p>`);
       else if (block.kind === "paragraph") parts.push(`<p>${renderInlines(block.inlines)}</p>`);
       else if (block.kind === "code") parts.push(`<pre class="html-code">${escapeText(block.text)}</pre>`);
       else if (block.kind === "actions") {
