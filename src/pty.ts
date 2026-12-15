@@ -5,6 +5,7 @@ import type { WebSocket } from "ws";
 import { HttpError } from "./errors.js";
 import { requireSession } from "./sessions.js";
 import { terminalStaysOpen } from "./terminal-hold.js";
+import { STATIC_TERM_COLS, STATIC_TERM_ROWS, allowsHtmlView, htmlViewLocksSize } from "./terminal-view.js";
 import { capturePaneAnsi, detachClientPid, paneState, refreshClient, tmuxHas, tmuxHostUp, tmuxPersist, tmuxSocket } from "./tmux.js";
 
 interface ClientMessage {
@@ -12,12 +13,15 @@ interface ClientMessage {
   data?: string;
   cols?: number;
   rows?: number;
+  mode?: string;
 }
 
 interface Viewer {
   socket: WebSocket;
   /** Output held until the reconnect snapshot is on screen. Null means stream live. */
   buffer: string[] | null;
+  /** Cursor HTML view. While any viewer is in this mode the PTY size stays fixed. */
+  html: boolean;
 }
 
 interface LivePty {
@@ -91,8 +95,8 @@ export function startPtySweeper(): void {
 function openPty(id: string, tmuxName: string): LivePty {
   const term = pty.spawn("tmux", ["-S", tmuxSocket(), "attach-session", "-t", tmuxName], {
     name: "xterm-256color",
-    cols: 120,
-    rows: 32,
+    cols: STATIC_TERM_COLS,
+    rows: STATIC_TERM_ROWS,
     cwd: process.env.HOME || "/",
     env: { ...process.env, TERM: "xterm-256color" } as Record<string, string>,
   });
@@ -125,7 +129,7 @@ function openPty(id: string, tmuxName: string): LivePty {
 }
 
 function watch(entry: LivePty, socket: WebSocket, reuse: boolean): void {
-  const viewer: Viewer = { socket, buffer: reuse ? [] : null };
+  const viewer: Viewer = { socket, buffer: reuse ? [] : null, html: false };
   entry.viewers.add(viewer);
   if (reuse) void paint(entry, viewer);
 
@@ -140,7 +144,13 @@ function watch(entry: LivePty, socket: WebSocket, reuse: boolean): void {
       return;
     }
     if (entry.exited) return;
+    if (message.type === "view") {
+      if (message.mode === "xterm") viewer.html = false;
+      else if (message.mode === "html") lockHtmlView(entry, viewer);
+      return;
+    }
     if (message.type === "resize" && message.cols && message.rows) {
+      if (htmlViewLocksSize([...entry.viewers])) return;
       try {
         entry.term.resize(Math.max(2, message.cols), Math.max(2, message.rows));
       } catch {
@@ -166,6 +176,23 @@ function watch(entry: LivePty, socket: WebSocket, reuse: boolean): void {
     if (entry.exited || entry.viewers.size > 0) return;
     void releaseIfIdle(entry);
   });
+}
+
+function lockHtmlView(entry: LivePty, viewer: Viewer): void {
+  let cli = "";
+  try {
+    cli = requireSession(entry.id).agent_cli;
+  } catch {
+    return;
+  }
+  if (!allowsHtmlView(cli)) return;
+  viewer.html = true;
+  if (entry.term.cols === STATIC_TERM_COLS && entry.term.rows === STATIC_TERM_ROWS) return;
+  try {
+    entry.term.resize(STATIC_TERM_COLS, STATIC_TERM_ROWS);
+  } catch {
+    /* client already exited */
+  }
 }
 
 async function paint(entry: LivePty, viewer: Viewer): Promise<void> {

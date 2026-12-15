@@ -119,6 +119,10 @@ export async function buildApp() {
   });
 
   app.get("/", async (_request, reply) => sendIndex(reply));
+  app.get("/terminal-html.js", async (_request, reply) => {
+    reply.type("text/javascript; charset=utf-8").header("cache-control", "no-store");
+    return fs.readFileSync(path.join(root, "public", "terminal-html.js"));
+  });
 
   app.get("/api/auth/config", async (request) => ({
     google: googleEnabled(),
