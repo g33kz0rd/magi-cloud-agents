@@ -141,6 +141,9 @@ test("the page serves the html view toggle from both copies", () => {
   assert.match(web, /id="html-view-btn"/);
   assert.match(web, /src="\/terminal-html\.js"/);
   assert.match(web, /id="html-screen"/);
+  assert.match(web, /id="html-prompt"/);
+  assert.match(web, /id="html-composer"/);
   assert.match(web, /html-field/);
+  assert.match(web, /fitTerminalSoon/);
   assert.match(web, /200×64/);
 });

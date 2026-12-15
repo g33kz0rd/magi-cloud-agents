@@ -41,13 +41,17 @@
     }
     .nav-backdrop { display: none; }
     .xterm-helper-textarea { font-size: 16px !important; }
-    #html-term { display: none; flex: 1 1 auto; min-width: 0; min-height: 0; overflow: auto; background: #111114; -webkit-overflow-scrolling: touch; }
-    #terminal-wrap.html-view #html-term { display: block; position: relative; z-index: 1; height: 100%; }
+    #html-term { display: none; flex: 1 1 auto; min-width: 0; min-height: 0; overflow: hidden; background: #111114; -webkit-overflow-scrolling: touch; }
+    #terminal-wrap.html-view #html-term { display: flex; flex-direction: column; position: relative; z-index: 1; height: 100%; }
     #terminal-wrap.html-view #terminal { position: absolute; inset: 0; opacity: 0; pointer-events: none; overflow: hidden; }
     #html-screen {
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow: auto;
       max-width: 46rem;
+      width: 100%;
       margin: 0 auto;
-      padding: 1.75rem 1.5rem 3rem;
+      padding: 1.75rem 1.5rem 2rem;
       color: #e7e5e4;
       font-family: Inter, ui-sans-serif, system-ui, sans-serif;
       font-size: 16.5px;
@@ -105,6 +109,30 @@
       white-space: pre;
     }
     .html-empty { color: #a1a1aa; }
+    .html-composer { flex: none; border-top: 1px solid #2e2e36; background: #16161a; padding: 0.85rem 1rem calc(0.9rem + env(safe-area-inset-bottom)); }
+    .html-composer-inner { max-width: 46rem; margin: 0 auto; display: flex; gap: 0.75rem; align-items: flex-end; }
+    .html-composer label { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 0.35rem; }
+    .html-composer textarea {
+      width: 100%;
+      box-sizing: border-box;
+      min-height: 4.75rem;
+      max-height: 12rem;
+      resize: vertical;
+      border: 1px solid #3f3f46;
+      background: #18181c;
+      color: #fafaf9;
+      border-radius: 0.75rem;
+      padding: 0.75rem 0.9rem;
+      font: inherit;
+      font-size: 16px;
+      line-height: 1.5;
+    }
+    .html-composer textarea:focus { outline: 2px solid rgba(125, 211, 252, 0.55); outline-offset: 1px; }
+    .html-composer .html-button { min-height: 44px; margin-bottom: 0.1rem; }
+    @media (max-width: 640px) {
+      .html-composer-inner { flex-wrap: wrap; }
+      .html-composer .html-button { width: 100%; }
+    }
     #html-view-btn.is-on {
       color: #6ee7b7;
       background: rgba(16, 185, 129, 0.15);
@@ -373,6 +401,15 @@
             <div id="terminal" class="flex-1 min-h-0"></div>
             <div id="html-term" aria-label="Cursor session">
               <div id="html-screen"></div>
+              <form id="html-composer" class="html-composer">
+                <div class="html-composer-inner">
+                  <label>
+                    <span class="html-field-name">Prompt</span>
+                    <textarea id="html-prompt" rows="3" placeholder="Prompt this session" autocomplete="off" enterkeyhint="send"></textarea>
+                  </label>
+                  <button type="submit" class="html-button">Send</button>
+                </div>
+              </form>
             </div>
             <div id="drop-overlay" class="hidden absolute inset-0 z-20 flex items-center justify-center bg-emerald-500/10 border-2 border-dashed border-emerald-400/70 pointer-events-none">
               <span id="drop-overlay-text" class="mx-4 text-center rounded-lg bg-surface-900/90 border border-emerald-500/40 px-4 py-2 text-sm text-emerald-200">Drop to link into this session</span>
@@ -688,6 +725,7 @@
       }
       renderSidebar();
       renderHeader();
+      fitTerminalSoon();
     }
     function hideModal(id) {
       document.getElementById(id)?.classList.add("hidden");
@@ -1993,13 +2031,13 @@
       term.open(document.getElementById("terminal"));
       const htmlApi = window.TerminalHtml;
       if (htmlViewActive() && htmlApi) term.resize(htmlApi.STATIC_COLS, htmlApi.STATIC_ROWS);
-      else fit.fit();
       if (typeof term.onWriteParsed === "function") term.onWriteParsed(() => scheduleHtmlPaint());
       bindSessionClipboard(term);
       bindTouchScroll(term);
       bindMobileKeyboard(term);
       term.onData((data) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "input", data })); });
       syncViewport();
+      fitTerminalSoon();
     }
     function phoneLayout() {
       return window.matchMedia("(max-width: 767px)").matches;
@@ -2020,6 +2058,8 @@
       else if (!show && wasOpen && toggle && sidebar.contains(document.activeElement)) toggle.focus();
     }
     let viewportResizeTimer = 0;
+    let lastPtyCols = 0;
+    let lastPtyRows = 0;
     function syncViewport() {
       const vv = window.visualViewport;
       const height = Math.round(vv ? vv.height : window.innerHeight);
@@ -2034,21 +2074,44 @@
       }
       syncMobileKeyboard();
       requestAnimationFrame(() => {
-        if (!fit || !term) return;
         if (htmlViewActive()) {
           fitHtmlScreen();
           return;
         }
-        const size = phoneLayout() ? 12 : 13;
-        if (term.options.fontSize !== size) term.options.fontSize = size;
-        fit.fit();
-        clearTimeout(viewportResizeTimer);
-        viewportResizeTimer = setTimeout(sendResize, 80);
+        fitTerminalNow();
       });
     }
+    function terminalReady() {
+      const box = document.getElementById("terminal");
+      return Boolean(box && box.clientWidth >= 40 && box.clientHeight >= 24);
+    }
     function sendResize() {
+      if (htmlViewActive() || !ws || ws.readyState !== 1 || !term) return;
+      if (term.cols < 10 || term.rows < 4) return;
+      if (term.cols === lastPtyCols && term.rows === lastPtyRows) return;
+      lastPtyCols = term.cols;
+      lastPtyRows = term.rows;
+      ws.send(JSON.stringify({ type: "resize", cols: term.cols, rows: term.rows }));
+    }
+    function fitTerminalNow() {
+      if (!fit || !term || htmlViewActive() || !terminalReady()) return;
+      const size = phoneLayout() ? 12 : 13;
+      if (term.options.fontSize !== size) term.options.fontSize = size;
+      fit.fit();
+      if (term.cols < 10 || term.rows < 4) return;
+      if (term.cols === lastPtyCols && term.rows === lastPtyRows) return;
+      clearTimeout(viewportResizeTimer);
+      viewportResizeTimer = setTimeout(sendResize, 30);
+    }
+    function fitTerminalSoon() {
       if (htmlViewActive()) return;
-      if (ws && ws.readyState === 1 && term) ws.send(JSON.stringify({ type: "resize", cols: term.cols, rows: term.rows }));
+      fitTerminalNow();
+      requestAnimationFrame(() => {
+        fitTerminalNow();
+        requestAnimationFrame(fitTerminalNow);
+      });
+      setTimeout(fitTerminalNow, 80);
+      setTimeout(fitTerminalNow, 240);
     }
     function htmlPref() {
       try {
@@ -2085,6 +2148,7 @@
         else terminal.removeAttribute("aria-hidden");
       }
       if (on) requestAnimationFrame(fitHtmlScreen);
+      else fitTerminalNow();
     }
     function sameRun(run, style) {
       return run.bold === style.bold && run.italic === style.italic && run.inverse === style.inverse && run.dim === style.dim && run.href === style.href;
@@ -2189,8 +2253,25 @@
       });
     }
     function fitHtmlScreen() {}
+    function focusPrompt() {
+      if (phoneLayout()) return;
+      const field = document.getElementById("html-prompt");
+      if (field) field.focus({ preventScroll: true });
+    }
+    function sendPrompt() {
+      const field = document.getElementById("html-prompt");
+      const api = window.TerminalHtml;
+      if (!field || !htmlViewActive()) return;
+      const next = String(field.value || "").slice(0, 8000);
+      const keys = api && typeof api.fieldKeys === "function" ? api.fieldKeys("", next, true) : `${next}\r`;
+      sendInput(keys);
+      field.value = "";
+    }
     function lockHtmlSize() {
       const api = window.TerminalHtml;
+      clearTimeout(viewportResizeTimer);
+      lastPtyCols = 0;
+      lastPtyRows = 0;
       if (!api || !term) return;
       if (term.cols !== api.STATIC_COLS || term.rows !== api.STATIC_ROWS) term.resize(api.STATIC_COLS, api.STATIC_ROWS);
       if (ws && ws.readyState === 1) {
@@ -2201,21 +2282,21 @@
       resetHtmlPage();
       scheduleHtmlPaint();
       fitHtmlScreen();
+      focusPrompt();
     }
     function unlockHtmlSize() {
+      const prompt = document.getElementById("html-prompt");
+      if (prompt && document.activeElement === prompt) prompt.blur();
       if (ws && ws.readyState === 1) {
         ws.send(JSON.stringify({ type: "view", mode: "xterm" }));
         const badge = document.getElementById("pty-badge");
         if (badge) badge.textContent = "tmux attached";
       }
       resetHtmlPage();
-      if (fit && term) {
-        const size = phoneLayout() ? 12 : 13;
-        if (term.options.fontSize !== size) term.options.fontSize = size;
-        fit.fit();
-        sendResize();
-        if (term.rows > 0) term.refresh(0, term.rows - 1);
-      }
+      lastPtyCols = 0;
+      lastPtyRows = 0;
+      fitTerminalSoon();
+      if (term && term.rows > 0) term.refresh(0, term.rows - 1);
     }
     function holdForTurn(id) {
       const holdId = `hold:${id}`;
@@ -2265,8 +2346,9 @@
         if (htmlViewActive()) lockHtmlSize();
         else {
           document.getElementById("pty-badge").textContent = "tmux attached";
-          fit.fit();
-          sendResize();
+          lastPtyCols = 0;
+          lastPtyRows = 0;
+          fitTerminalSoon();
         }
         focusTerm();
       };
@@ -2560,12 +2642,24 @@
       runButton(button);
     });
     htmlTermBox.addEventListener("submit", (event) => {
-      if (!htmlViewActive() || !event.target.classList.contains("html-field")) return;
+      if (!htmlViewActive()) return;
+      if (event.target.id === "html-composer") {
+        event.preventDefault();
+        sendPrompt();
+        return;
+      }
+      if (!event.target.classList.contains("html-field")) return;
       event.preventDefault();
       const field = event.target.querySelector("[data-field='composer']");
       if (field) commitField(field, true);
     });
     htmlTermBox.addEventListener("keydown", (event) => {
+      if (event.target.id === "html-prompt") {
+        if (!htmlViewActive() || event.key !== "Enter" || event.shiftKey) return;
+        event.preventDefault();
+        sendPrompt();
+        return;
+      }
       const field = event.target.closest && event.target.closest("[data-field='composer']");
       if (!htmlViewActive() || !field) return;
       if (event.key !== "Enter" || event.shiftKey) return;
@@ -2590,8 +2684,9 @@
       }, 0);
     });
     htmlTermBox.addEventListener("wheel", (event) => {
-      if (!htmlViewActive() || !term) return;
-      const overflows = htmlTermBox.scrollHeight > htmlTermBox.clientHeight + 1;
+      if (!htmlViewActive() || !term || event.target.closest("#html-composer")) return;
+      const screen = document.getElementById("html-screen");
+      const overflows = screen && screen.scrollHeight > screen.clientHeight + 1;
       if (overflows || !event.deltaY || typeof term.scrollLines !== "function") return;
       event.preventDefault();
       const amount = Math.max(-8, Math.min(8, Math.round(event.deltaY / 40) || (event.deltaY > 0 ? 1 : -1)));
@@ -2604,8 +2699,17 @@
       if (selection && String(selection).length) return;
       focusTerm();
     });
-    if (typeof ResizeObserver === "function") new ResizeObserver(() => fitHtmlScreen()).observe(htmlTermBox);
-    if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => fitHtmlScreen());
+    if (typeof ResizeObserver === "function") {
+      const terminalWrap = document.getElementById("terminal-wrap");
+      if (terminalWrap) new ResizeObserver(() => {
+        if (htmlViewActive()) return;
+        fitTerminalNow();
+      }).observe(terminalWrap);
+    }
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => {
+      if (htmlViewActive()) fitHtmlScreen();
+      else fitTerminalSoon();
+    });
     document.getElementById("nav-toggle").addEventListener("click", () => {
       setNav(!document.getElementById("app-view").classList.contains("nav-open"));
     });
