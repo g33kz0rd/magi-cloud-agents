@@ -108,15 +108,23 @@ export async function capturePane(name: string): Promise<string> {
   return lines.join("\n").slice(-16_000);
 }
 
-export async function paneState(name: string): Promise<{ dead: boolean; exitCode: number | null; pid: number | null }> {
-  const result = await tmux(["list-panes", "-t", name, "-F", "#{pane_dead} #{pane_dead_status} #{pane_pid}"]);
-  if (result.code !== 0) return { dead: false, exitCode: null, pid: null };
-  const [dead, status, pid] = result.stdout.trim().split(/\s+/);
+/** A live pane prints an empty exit status, so the fields cannot be space-separated. */
+export function parsePaneStatus(raw: string): { dead: boolean; exitCode: number | null; pid: number | null } {
+  const line = raw.trim().split("\n")[0] ?? "";
+  const [dead, status, pid] = line.split("|");
+  const code = (status ?? "").trim();
+  const pidNum = Number((pid ?? "").trim());
   return {
-    dead: dead === "1",
-    exitCode: status && status !== "" ? Number(status) : null,
-    pid: pid ? Number(pid) : null,
+    dead: (dead ?? "").trim() === "1",
+    exitCode: code === "" ? null : Number(code),
+    pid: Number.isFinite(pidNum) && pidNum > 0 ? pidNum : null,
   };
+}
+
+export async function paneState(name: string): Promise<{ dead: boolean; exitCode: number | null; pid: number | null }> {
+  const result = await tmux(["list-panes", "-t", name, "-F", "#{pane_dead}|#{pane_dead_status}|#{pane_pid}"]);
+  if (result.code !== 0) return { dead: false, exitCode: null, pid: null };
+  return parsePaneStatus(result.stdout);
 }
 
 export async function signalPane(name: string, signal: "STOP" | "CONT"): Promise<void> {

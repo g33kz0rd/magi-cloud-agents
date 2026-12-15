@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { paneLooksBusy } from "./activity.js";
 import { configureOpenCode, ensureAgentConfigs } from "./agent-config.js";
 import type { AgentCli } from "./agents.js";
 import { cursorLocalEnv, newAgentSessionId, openCodeModel, resolvedCommand } from "./agents.js";
@@ -707,16 +708,17 @@ const titleTicks = new Map<string, number>();
 
 function agentBusy(tmuxName: string, pid: number | null, text: string): boolean | null {
   const body = text.replace(/\r/g, "").replace(/\d{1,2}:\d{2}(:\d{2})?/g, "").trim();
-  const hinted = /esc to interrupt|generating|thinking|awaiting tool|running tool/i.test(text) || /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/.test(text);
-  const stats = treeStats(pid || 0);
+  const hinted = paneLooksBusy(text);
+  const stats = treeCpu(pid || 0);
   const prev = activity.get(tmuxName);
   if (!prev) {
     activity.set(tmuxName, { body, cpu: stats.cpu, quiet: 0 });
-    return hinted || stats.children > 0 ? true : null;
+    return hinted ? true : null;
   }
   const changed = prev.body !== body;
   const cpuUp = stats.cpu - prev.cpu > 10;
-  if (hinted || stats.children > 0 || changed || cpuUp) {
+  // The grok host stays a child of an idle cursor-cli, so a child count is not work.
+  if (hinted || changed || cpuUp) {
     activity.set(tmuxName, { body, cpu: stats.cpu, quiet: 0 });
     return true;
   }
@@ -725,14 +727,14 @@ function agentBusy(tmuxName: string, pid: number | null, text: string): boolean 
   return quiet < 2 ? null : false;
 }
 
-function treeStats(root: number): { cpu: number; children: number } {
-  if (!root || !fs.existsSync("/proc")) return { cpu: 0, children: 0 };
+function treeCpu(root: number): { cpu: number } {
+  if (!root || !fs.existsSync("/proc")) return { cpu: 0 };
   const kids = new Map<number, number[]>();
   let entries: string[] = [];
   try {
     entries = fs.readdirSync("/proc");
   } catch {
-    return { cpu: procTicks(root), children: 0 };
+    return { cpu: procTicks(root) };
   }
   for (const name of entries) {
     if (!/^\d+$/.test(name)) continue;
@@ -758,7 +760,7 @@ function treeStats(root: number): { cpu: number; children: number } {
     cpu += procTicks(pid);
     for (const child of kids.get(pid) || []) stack.push(child);
   }
-  return { cpu, children: Math.max(0, seen.size - 1) };
+  return { cpu };
 }
 
 function procTicks(pid: number): number {
