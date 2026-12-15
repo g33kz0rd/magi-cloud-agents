@@ -1,6 +1,6 @@
-/** Fixed PTY size for the cursor HTML trial. Matches the tmux client spawned in pty.ts. */
-export const STATIC_TERM_COLS = 120;
-export const STATIC_TERM_ROWS = 32;
+/** Fixed PTY size for the cursor page view. Matches the tmux client spawned in pty.ts. */
+export const STATIC_TERM_COLS = 200;
+export const STATIC_TERM_ROWS = 64;
 
 export function allowsHtmlView(agentCli: string): boolean {
   return agentCli === "cursor-cli";

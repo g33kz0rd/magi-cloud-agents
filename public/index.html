@@ -41,41 +41,70 @@
     }
     .nav-backdrop { display: none; }
     .xterm-helper-textarea { font-size: 16px !important; }
-    #html-term { display: none; flex: 1 1 auto; min-width: 0; min-height: 0; overflow: auto; background: #0c0c0e; -webkit-overflow-scrolling: touch; }
+    #html-term { display: none; flex: 1 1 auto; min-width: 0; min-height: 0; overflow: auto; background: #111114; -webkit-overflow-scrolling: touch; }
     #terminal-wrap.html-view #html-term { display: block; position: relative; z-index: 1; height: 100%; }
     #terminal-wrap.html-view #terminal { position: absolute; inset: 0; opacity: 0; pointer-events: none; overflow: hidden; }
     #html-screen {
-      width: max-content;
+      max-width: 46rem;
       margin: 0 auto;
-      padding: 4px 6px;
-      color: #e4e4e7;
-      background: #0c0c0e;
-      font-family: "JetBrains Mono", ui-monospace, monospace;
-      font-size: 13px;
-      line-height: 1.2;
-      font-kerning: none;
-      font-variant-ligatures: none;
-      white-space: pre;
+      padding: 1.75rem 1.5rem 3rem;
+      color: #e7e5e4;
+      font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+      font-size: 16.5px;
+      line-height: 1.65;
       user-select: text;
       -webkit-user-select: text;
     }
-    .html-row { display: grid; grid-template-columns: repeat(var(--html-cols, 120), 1ch); height: 1.2em; white-space: pre; }
-    .html-cell { min-width: 0; overflow: hidden; white-space: pre; }
-    .html-cell.is-bold { font-weight: 600; }
-    .html-cell.is-italic { font-style: italic; }
-    .html-cell.is-underline { text-decoration: underline; }
-    .html-cell.is-dim { opacity: 0.62; }
-    .html-cell.is-caret { outline: 1px solid #e4e4e7; outline-offset: -1px; animation: html-caret 1.05s steps(1) infinite; }
-    @keyframes html-caret { 50% { outline-color: transparent; } }
-    #html-probe {
-      position: fixed;
-      left: -12000px;
-      top: 0;
-      visibility: hidden;
-      font-family: "JetBrains Mono", ui-monospace, monospace;
+    .html-page h2 { margin: 1.4rem 0 0.55rem; color: #fafaf9; font-size: 1.35rem; font-weight: 600; line-height: 1.3; }
+    .html-page p { margin: 0.7rem 0; }
+    .html-page a { color: #7dd3fc; text-decoration: underline; text-underline-offset: 2px; }
+    .html-page a:hover { color: #e0f2fe; }
+    .html-page strong { color: #fafaf9; font-weight: 600; }
+    .html-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.85rem 0; }
+    .html-button {
+      appearance: none;
+      border: 1px solid #3f3f46;
+      background: #1c1c22;
+      color: #fafaf9;
+      border-radius: 999px;
+      padding: 0.45rem 0.95rem;
+      font: inherit;
+      font-size: 0.92rem;
       line-height: 1.2;
+      cursor: pointer;
+    }
+    .html-button:hover { border-color: #7dd3fc; color: white; }
+    .html-field { margin: 1.25rem 0 0; }
+    .html-field label { display: flex; flex-direction: column; gap: 0.4rem; }
+    .html-field-name { font-size: 0.75rem; letter-spacing: 0.04em; text-transform: uppercase; color: #a1a1aa; }
+    .html-field input, .html-field textarea {
+      width: 100%;
+      box-sizing: border-box;
+      border: 1px solid #3f3f46;
+      background: #18181c;
+      color: #fafaf9;
+      border-radius: 0.75rem;
+      padding: 0.8rem 0.9rem;
+      font: inherit;
+      font-size: 16px;
+      line-height: 1.5;
+    }
+    .html-field textarea { min-height: 6.5rem; resize: vertical; }
+    .html-field input:focus, .html-field textarea:focus { outline: 2px solid rgba(125, 211, 252, 0.55); outline-offset: 1px; }
+    .html-code {
+      margin: 0.85rem 0;
+      padding: 0.9rem 1rem;
+      overflow: auto;
+      border: 1px solid #2e2e36;
+      border-radius: 0.75rem;
+      background: #18181c;
+      color: #e7e5e4;
+      font-family: "JetBrains Mono", ui-monospace, monospace;
+      font-size: 13px;
+      line-height: 1.5;
       white-space: pre;
     }
+    .html-empty { color: #a1a1aa; }
     #html-view-btn.is-on {
       color: #6ee7b7;
       background: rgba(16, 185, 129, 0.15);
@@ -331,7 +360,7 @@
           <div class="h-12 px-2 border-b border-surface-800 flex items-center gap-2 text-[11px] font-mono text-zinc-500 md:h-8 md:px-4 md:gap-3">
             <span id="cwd-label" class="truncate min-w-0 flex-1">Select a session to attach its tmux pane</span>
             <span class="hidden md:inline shrink-0 text-zinc-600">Ctrl+C copy · Ctrl+V paste · drop files</span>
-            <button id="html-view-btn" type="button" class="hidden shrink-0 inline-flex items-center justify-center h-11 px-2.5 md:h-7 rounded-lg md:rounded-md border border-surface-700 bg-surface-900 text-[10px] font-mono text-zinc-300 hover:text-white" aria-pressed="false" title="Try an HTML view of this cursor session. The terminal stays 120×32, so resizing the page does not resize it.">HTML</button>
+            <button id="html-view-btn" type="button" class="hidden shrink-0 inline-flex items-center justify-center h-11 px-2.5 md:h-7 rounded-lg md:rounded-md border border-surface-700 bg-surface-900 text-[10px] font-mono text-zinc-300 hover:text-white" aria-pressed="false" title="Show this cursor session as a page. Fields and buttons send the matching keys, and the terminal stays 200×64.">HTML</button>
             <button id="keyboard-btn" type="button" class="md:hidden shrink-0 inline-flex items-center justify-center h-11 w-11 rounded-lg border border-surface-700 bg-surface-900 text-zinc-300" aria-label="Show keyboard" aria-pressed="false">
               <svg viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <rect x="2" y="6" width="20" height="12" rx="2"/>
@@ -344,7 +373,6 @@
             <div id="terminal" class="flex-1 min-h-0"></div>
             <div id="html-term" aria-label="Cursor session">
               <div id="html-screen"></div>
-              <span id="html-probe" aria-hidden="true">M</span>
             </div>
             <div id="drop-overlay" class="hidden absolute inset-0 z-20 flex items-center justify-center bg-emerald-500/10 border-2 border-dashed border-emerald-400/70 pointer-events-none">
               <span id="drop-overlay-text" class="mx-4 text-center rounded-lg bg-surface-900/90 border border-emerald-500/40 px-4 py-2 text-sm text-emerald-200">Drop to link into this session</span>
@@ -517,6 +545,10 @@
     let mobileKeyboard = false, mobileKeyboardLock = 0, mobileKeyboardBlur = 0;
     let htmlSnapshot = "";
     let htmlPaintQueued = false;
+    let htmlSavedText = "";
+    let htmlSaveTimer = 0;
+    let htmlPendingPage = null;
+    let htmlDraft = null;
     const syncing = new Set();
     function loadCollapsed() {
       try {
@@ -2031,8 +2063,8 @@
     }
     function htmlBadge() {
       const api = window.TerminalHtml;
-      const cols = api ? api.STATIC_COLS : 120;
-      const rows = api ? api.STATIC_ROWS : 32;
+      const cols = api ? api.STATIC_COLS : 200;
+      const rows = api ? api.STATIC_ROWS : 64;
       return `html ${cols}×${rows}`;
     }
     function paintHtmlChrome() {
@@ -2054,57 +2086,53 @@
       }
       if (on) requestAnimationFrame(fitHtmlScreen);
     }
-    function sameStyle(run, style) {
-      return run.fg === style.fg && run.bg === style.bg && run.bold === style.bold && run.italic === style.italic && run.underline === style.underline && run.dim === style.dim && run.caret === style.caret;
+    function sameRun(run, style) {
+      return run.bold === style.bold && run.italic === style.italic && run.inverse === style.inverse && run.dim === style.dim && run.href === style.href;
     }
-    function cellColor(cell, channel, bold) {
-      const api = window.TerminalHtml;
-      if (!api || !cell) return "";
-      const fg = channel === "fg";
-      if (fg ? cell.isFgDefault() : cell.isBgDefault()) return "";
-      if (fg ? cell.isFgRGB() : cell.isBgRGB()) return api.cssColor("rgb", fg ? cell.getFgColor() : cell.getBgColor());
-      if (fg ? cell.isFgPalette() : cell.isBgPalette()) {
-        let value = fg ? cell.getFgColor() : cell.getBgColor();
-        if (fg && bold && value < 8) value += 8;
-        return api.cssColor("palette", value);
+    function cellHref(cell) {
+      try {
+        if (typeof cell.hasExtendedAttrs !== "function" || !cell.hasExtendedAttrs()) return "";
+        const id = cell.extended && cell.extended.urlId;
+        if (!id || !term._core || !term._core._oscLinkService || typeof term._core._oscLinkService.getLinkData !== "function") return "";
+        const data = term._core._oscLinkService.getLinkData(id);
+        return data && data.uri ? data.uri : "";
+      } catch {
+        return "";
       }
-      return "";
     }
-    function describeCell(cell, caret) {
-      const api = window.TerminalHtml;
-      const bold = cell.isBold();
-      let fg = cellColor(cell, "fg", bold);
-      let bg = cellColor(cell, "bg", false);
-      if (cell.isInverse()) {
-        const swapFg = bg || api.BG;
-        const swapBg = fg || api.FG;
-        fg = swapFg === api.FG ? "" : swapFg;
-        bg = swapBg === api.BG ? "" : swapBg;
-      }
-      return {
-        fg,
-        bg,
-        bold,
-        italic: Boolean(cell.isItalic()),
-        underline: Boolean(cell.isUnderline()),
-        dim: cell.isDim(),
-        caret: Boolean(caret),
-      };
+    function resetHtmlPage() {
+      htmlSnapshot = "";
+      htmlSavedText = "";
+      htmlPendingPage = null;
+      htmlDraft = null;
+      clearTimeout(htmlSaveTimer);
     }
-    function cellText(cell, span) {
-      if (cell.isInvisible()) return " ".repeat(span);
-      const chars = cell.getChars();
-      return chars ? chars : " ".repeat(span);
+    function schedulePageSave(page) {
+      const current = active();
+      if (!current || !page || !page.text || page.text === htmlSavedText) return;
+      if (htmlPendingPage && htmlPendingPage.text === page.text) return;
+      htmlPendingPage = page;
+      clearTimeout(htmlSaveTimer);
+      htmlSaveTimer = setTimeout(() => {
+        const pending = htmlPendingPage;
+        htmlPendingPage = null;
+        if (!pending || pending.text === htmlSavedText) return;
+        const still = active();
+        if (!still || still.agent_cli !== "cursor-cli" || !still.session_id) return;
+        api(`/api/sessions/${encodeURIComponent(still.session_id)}/page`, {
+          method: "POST",
+          body: { cols: pending.cols, rows: pending.rows, text: pending.text, blocks: pending.blocks, links: pending.links },
+        }).then(() => { htmlSavedText = pending.text; }).catch(() => {});
+      }, 800);
     }
     function paintHtmlScreen() {
       if (!htmlViewActive() || !term || !term.buffer || !term.buffer.active) return;
       const screen = document.getElementById("html-screen");
       const api = window.TerminalHtml;
-      if (!screen || !api) return;
+      if (!screen || !api || typeof api.pageFromLines !== "function") return;
       const buffer = term.buffer.active;
       const cols = term.cols || api.STATIC_COLS;
       const rows = term.rows || api.STATIC_ROWS;
-      screen.style.setProperty("--html-cols", String(cols));
       const cursorRow = buffer.baseY + buffer.cursorY - buffer.viewportY;
       let cursorCol = buffer.cursorX;
       if (cursorRow >= 0 && cursorRow < rows) {
@@ -2112,35 +2140,45 @@
         const cursorCell = cursorLine && cursorLine.getCell(cursorCol);
         if (cursorCell && cursorCell.getWidth() === 0 && cursorCol > 0) cursorCol -= 1;
       }
-      const grid = [];
+      const lines = [];
       for (let y = 0; y < rows; y += 1) {
         const line = buffer.getLine(buffer.viewportY + y);
-        if (!line) {
-          grid.push([{ text: " ".repeat(cols), span: cols, fg: "", bg: "", bold: false, italic: false, underline: false, dim: false, caret: false }]);
-          continue;
-        }
         const runs = [];
-        let run = null;
-        for (let x = 0; x < cols; x += 1) {
-          const cell = line.getCell(x);
-          if (!cell || cell.getWidth() === 0) continue;
-          const span = cell.getWidth() > 1 ? cell.getWidth() : 1;
-          const style = describeCell(cell, y === cursorRow && x === cursorCol);
-          const text = cellText(cell, span);
-          if (run && sameStyle(run, style)) {
-            run.text += text;
-            run.span += span;
-          } else {
-            run = { text, span, fg: style.fg, bg: style.bg, bold: style.bold, italic: style.italic, underline: style.underline, dim: style.dim, caret: style.caret };
-            runs.push(run);
+        if (line) {
+          let run = null;
+          for (let x = 0; x < cols; x += 1) {
+            const cell = line.getCell(x);
+            if (!cell || cell.getWidth() === 0) continue;
+            const span = cell.getWidth() > 1 ? cell.getWidth() : 1;
+            const style = {
+              bold: Boolean(cell.isBold()),
+              italic: Boolean(cell.isItalic()),
+              inverse: Boolean(cell.isInverse()),
+              dim: Boolean(cell.isDim()),
+              href: cell.isInvisible() ? "" : cellHref(cell),
+            };
+            const text = cell.isInvisible() ? " ".repeat(span) : (cell.getChars() || " ".repeat(span));
+            if (run && sameRun(run, style)) run.text += text;
+            else {
+              run = { text, col: x, bold: style.bold, italic: style.italic, inverse: style.inverse, dim: style.dim, href: style.href };
+              runs.push(run);
+            }
           }
         }
-        grid.push(runs);
+        lines.push({ wrapped: Boolean(line && line.isWrapped), runs });
       }
-      const html = api.renderScreen(grid);
+      const page = api.pageFromLines(lines, { cursorRow, cursorCol, cols, rows });
+      const html = api.renderPage(page);
+      schedulePageSave(page);
       if (html === htmlSnapshot) return;
       htmlSnapshot = html;
       screen.innerHTML = html;
+      if (!htmlDraft) return;
+      const field = screen.querySelector("[data-field='composer']");
+      if (!field) return;
+      field.value = htmlDraft.value;
+      field.focus({ preventScroll: true });
+      if (typeof field.setSelectionRange === "function") field.setSelectionRange(htmlDraft.start || 0, htmlDraft.end || 0);
     }
     function scheduleHtmlPaint() {
       if (htmlPaintQueued) return;
@@ -2150,31 +2188,7 @@
         paintHtmlScreen();
       });
     }
-    function fitHtmlScreen() {
-      if (!htmlViewActive()) return;
-      const box = document.getElementById("html-term");
-      const screen = document.getElementById("html-screen");
-      const probe = document.getElementById("html-probe");
-      const api = window.TerminalHtml;
-      if (!box || !screen || !probe || !api) return;
-      const cols = term && term.cols ? term.cols : api.STATIC_COLS;
-      const rows = term && term.rows ? term.rows : api.STATIC_ROWS;
-      probe.style.fontSize = "100px";
-      const probeBox = probe.getBoundingClientRect();
-      const cw = probeBox.width / 100;
-      const ch = probeBox.height / 100;
-      if (!(cw > 0) || !(ch > 0)) return;
-      const style = getComputedStyle(screen);
-      const padX = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
-      const padY = (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0);
-      const availW = Math.max(0, box.clientWidth - padX);
-      const availH = Math.max(0, box.clientHeight - padY);
-      if (!(availW > 0) || !(availH > 0) || !cols || !rows) return;
-      const fitted = Math.min(availW / (cols * cw), availH / (rows * ch));
-      if (!Number.isFinite(fitted)) return;
-      const size = Math.max(11, Math.min(22, Math.floor(fitted * 10) / 10));
-      screen.style.fontSize = `${size}px`;
-    }
+    function fitHtmlScreen() {}
     function lockHtmlSize() {
       const api = window.TerminalHtml;
       if (!api || !term) return;
@@ -2184,7 +2198,7 @@
         const badge = document.getElementById("pty-badge");
         if (badge) badge.textContent = htmlBadge();
       }
-      htmlSnapshot = "";
+      resetHtmlPage();
       scheduleHtmlPaint();
       fitHtmlScreen();
     }
@@ -2194,7 +2208,7 @@
         const badge = document.getElementById("pty-badge");
         if (badge) badge.textContent = "tmux attached";
       }
-      htmlSnapshot = "";
+      resetHtmlPage();
       if (fit && term) {
         const size = phoneLayout() ? 12 : 13;
         if (term.options.fontSize !== size) term.options.fontSize = size;
@@ -2216,7 +2230,7 @@
       ensureTerm();
       if (term) {
         term.reset();
-        htmlSnapshot = "";
+        resetHtmlPage();
         term.write("\r\nWaiting for the other session to stop working.\r\n");
       }
       state.openingId = id;
@@ -2239,7 +2253,7 @@
       }
       connectedId = id;
       term.reset();
-      htmlSnapshot = "";
+      resetHtmlPage();
       const htmlApi = window.TerminalHtml;
       if (htmlViewActive() && htmlApi) term.resize(htmlApi.STATIC_COLS, htmlApi.STATIC_ROWS);
       const proto = location.protocol === "https:" ? "wss:" : "ws:";
@@ -2496,68 +2510,96 @@
       if (htmlViewActive()) lockHtmlSize();
       else unlockHtmlSize();
     });
-    const htmlScreen = document.getElementById("html-screen");
     const htmlTermBox = document.getElementById("html-term");
-    function htmlCellAt(event) {
-      if (!htmlScreen || !term) return null;
-      const style = getComputedStyle(htmlScreen);
-      const padL = parseFloat(style.paddingLeft) || 0;
-      const padT = parseFloat(style.paddingTop) || 0;
-      const padR = parseFloat(style.paddingRight) || 0;
-      const padB = parseFloat(style.paddingBottom) || 0;
-      const rect = htmlScreen.getBoundingClientRect();
-      const width = rect.width - padL - padR;
-      const height = rect.height - padT - padB;
-      if (!(width > 0) || !(height > 0)) return null;
-      const cols = term.cols || 1;
-      const rows = term.rows || 1;
-      const x = event.clientX - rect.left - padL;
-      const y = event.clientY - rect.top - padT;
-      return {
-        col: Math.min(cols, Math.max(1, Math.floor((x / width) * cols) + 1)),
-        row: Math.min(rows, Math.max(1, Math.floor((y / height) * rows) + 1)),
-      };
+    function htmlControlTarget(event) {
+      const target = event.target;
+      return Boolean(target && target.closest && target.closest("a, button, input, textarea, label, form"));
     }
     function mouseTracking() {
       const mode = term && term.modes ? term.modes.mouseTrackingMode : "";
       return Boolean(mode && mode !== "none");
     }
     function sendInput(data) {
-      if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "input", data }));
+      if (data && ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "input", data }));
     }
-    htmlTermBox.addEventListener("mousedown", (event) => {
-      if (!htmlViewActive() || event.button !== 0 || !mouseTracking()) return;
-      const cell = htmlCellAt(event);
-      if (!cell) return;
+    function mouseClick(col, row) {
+      const x = Math.max(1, col | 0);
+      const y = Math.max(1, row | 0);
+      sendInput(`\x1b[<0;${x};${y}M`);
+      sendInput(`\x1b[<0;${x};${y}m`);
+    }
+    function runButton(button) {
+      const api = window.TerminalHtml;
+      const bytes = api && typeof api.commandBytes === "function" ? api.commandBytes(button.dataset.cmd || "") : "";
+      if (bytes) {
+        sendInput(bytes);
+        return;
+      }
+      if (mouseTracking()) {
+        mouseClick(button.dataset.col, button.dataset.row);
+        return;
+      }
+      sendInput("\r");
+    }
+    function commitField(field, submit) {
+      const api = window.TerminalHtml;
+      if (!api || typeof api.fieldKeys !== "function") return;
+      const previous = String(field.dataset.value || "");
+      const next = String(field.value || "");
+      if (previous !== next && mouseTracking()) mouseClick(field.dataset.col, field.dataset.row);
+      sendInput(api.fieldKeys(previous, next, submit));
+      htmlDraft = null;
+      field.blur();
+    }
+    htmlTermBox.addEventListener("click", (event) => {
+      if (!htmlViewActive()) return;
+      if (event.target.closest("a")) return;
+      const button = event.target.closest("button[data-act='button']");
+      if (!button) return;
       event.preventDefault();
-      sendInput(`\x1b[<0;${cell.col};${cell.row}M`);
+      runButton(button);
     });
-    htmlTermBox.addEventListener("mouseup", (event) => {
-      if (!htmlViewActive() || event.button !== 0 || !mouseTracking()) return;
-      const cell = htmlCellAt(event);
-      if (!cell) return;
+    htmlTermBox.addEventListener("submit", (event) => {
+      if (!htmlViewActive() || !event.target.classList.contains("html-field")) return;
       event.preventDefault();
-      sendInput(`\x1b[<0;${cell.col};${cell.row}m`);
+      const field = event.target.querySelector("[data-field='composer']");
+      if (field) commitField(field, true);
+    });
+    htmlTermBox.addEventListener("keydown", (event) => {
+      const field = event.target.closest && event.target.closest("[data-field='composer']");
+      if (!htmlViewActive() || !field) return;
+      if (event.key !== "Enter" || event.shiftKey) return;
+      event.preventDefault();
+      commitField(field, true);
+    });
+    htmlTermBox.addEventListener("input", (event) => {
+      const field = event.target.closest && event.target.closest("[data-field='composer']");
+      if (!field) return;
+      htmlDraft = { value: field.value, start: field.selectionStart, end: field.selectionEnd };
+    });
+    htmlTermBox.addEventListener("focusin", (event) => {
+      const field = event.target.closest && event.target.closest("[data-field='composer']");
+      if (!field) return;
+      htmlDraft = { value: field.value, start: field.selectionStart, end: field.selectionEnd };
+    });
+    htmlTermBox.addEventListener("focusout", () => {
+      setTimeout(() => {
+        const activeEl = document.activeElement;
+        if (activeEl && activeEl.dataset && activeEl.dataset.field === "composer") return;
+        htmlDraft = null;
+      }, 0);
     });
     htmlTermBox.addEventListener("wheel", (event) => {
       if (!htmlViewActive() || !term) return;
-      if (mouseTracking()) {
-        const cell = htmlCellAt(event);
-        if (!cell) return;
-        event.preventDefault();
-        const button = event.deltaY < 0 ? 64 : 65;
-        sendInput(`\x1b[<${button};${cell.col};${cell.row}M`);
-        return;
-      }
-      const overflows = htmlTermBox.scrollHeight > htmlTermBox.clientHeight + 1 || htmlTermBox.scrollWidth > htmlTermBox.clientWidth + 1;
+      const overflows = htmlTermBox.scrollHeight > htmlTermBox.clientHeight + 1;
       if (overflows || !event.deltaY || typeof term.scrollLines !== "function") return;
       event.preventDefault();
       const amount = Math.max(-8, Math.min(8, Math.round(event.deltaY / 40) || (event.deltaY > 0 ? 1 : -1)));
       term.scrollLines(amount);
       scheduleHtmlPaint();
     }, { passive: false });
-    htmlTermBox.addEventListener("pointerup", () => {
-      if (!htmlViewActive() || mouseTracking()) return;
+    htmlTermBox.addEventListener("pointerup", (event) => {
+      if (!htmlViewActive() || htmlControlTarget(event)) return;
       const selection = window.getSelection();
       if (selection && String(selection).length) return;
       focusTerm();

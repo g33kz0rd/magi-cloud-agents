@@ -26,10 +26,12 @@ import { HttpError } from "./errors.js";
 import { hostInfo } from "./host.js";
 import { handleMcp } from "./mcp.js";
 import { modelsPublic, providerPublic, saveProviders } from "./providers.js";
+import { latestSessionPage, saveSessionPage } from "./page-db.js";
 import { parseAppPath } from "./page-path.js";
 import { attachPty } from "./pty.js";
 import { createGithubRepo, githubRepos, listRepos, queueClone, repoInfo, repoStatus, syncRepo, updateRepoTargets } from "./repos.js";
-import { archiveSession, attachSession, changeModel, createSession, executePlan, renameSession, resumeSession, sessionDropDir, sessionInfo, suspendSession, unarchiveSession } from "./sessions.js";
+import { archiveSession, attachSession, changeModel, createSession, executePlan, renameSession, requireSession, resumeSession, sessionDropDir, sessionInfo, suspendSession, unarchiveSession } from "./sessions.js";
+import { allowsHtmlView } from "./terminal-view.js";
 import { discardStage, MAX_UPLOAD_BYTES, newUploadToken, prepareUploadFile, saveStagedUpload } from "./uploads.js";
 import { planUsage } from "./usage.js";
 
@@ -371,6 +373,27 @@ export async function buildApp() {
       const body = request.body as { model?: string };
       if (!body.model) throw new HttpError(400, "model is required");
       return await changeModel((request.params as { id: string }).id, body.model);
+    } catch (err) {
+      sendError(reply, err, request.log);
+    }
+  });
+
+  app.post("/api/sessions/:id/page", async (request, reply) => {
+    try {
+      const id = (request.params as { id: string }).id;
+      const row = requireSession(id);
+      if (!allowsHtmlView(row.agent_cli)) throw new HttpError(400, "Pages are stored for cursor sessions only");
+      return saveSessionPage(id, request.body);
+    } catch (err) {
+      sendError(reply, err, request.log);
+    }
+  });
+
+  app.get("/api/sessions/:id/page", async (request, reply) => {
+    try {
+      const id = (request.params as { id: string }).id;
+      requireSession(id);
+      return { page: latestSessionPage(id) };
     } catch (err) {
       sendError(reply, err, request.log);
     }
