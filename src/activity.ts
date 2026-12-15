@@ -1,13 +1,14 @@
 const SPINNER = /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/;
 const FOOTER_BUSY = /esc to interrupt|ctrl\+c:cancel|send to bg|awaiting tool|running tool/i;
 const STATUS_BUSY = /esc to interrupt|awaiting tool|running tool|\bgenerating\b/i;
+const FOOTER_DRAFT = /enter:send/i;
+const FOOTER_DONE = /ctrl\+e:expand thinking|enter:expand/i;
 
 /**
- * The agent is working only when the live composer says so.
- * Scrollback is ignored: a finished turn can mention "thinking", and the idle
- * footer "Ctrl+e:expand thinking" is a control for a completed block.
+ * The live composer, not the scrollback. A finished answer can mention
+ * "thinking", and "Ctrl+e:expand thinking" only expands that finished block.
  */
-export function paneLooksBusy(text: string): boolean {
+function composer(text: string): { footer: string; status: string; box: boolean } {
   const lines = text.replace(/\r/g, "").split("\n");
   let footer = "";
   let box = -1;
@@ -19,7 +20,27 @@ export function paneLooksBusy(text: string): boolean {
       break;
     }
   }
-  if (FOOTER_BUSY.test(footer)) return true;
-  const status = (box >= 0 ? lines.slice(Math.max(0, box - 3), box) : lines.slice(-6)).join("\n");
-  return SPINNER.test(status) || STATUS_BUSY.test(status);
+  const status = (box >= 0 ? lines.slice(Math.max(0, box - 6), box) : lines.slice(-6)).join("\n");
+  return { footer, status, box: box >= 0 };
+}
+
+function composerBusy(footer: string, status: string): boolean {
+  return FOOTER_BUSY.test(footer) || SPINNER.test(status) || STATUS_BUSY.test(status);
+}
+
+/** Spinner, cancel footer, or a running-tool status above the composer. */
+export function paneLooksBusy(text: string): boolean {
+  const { footer, status } = composer(text);
+  return composerBusy(footer, status);
+}
+
+/**
+ * The turn is over. "Worked for" stays above the box, and Enter:send appears
+ * while the next message is typed. Keystrokes live inside the box, so they
+ * are not a new turn.
+ */
+export function paneAtPrompt(text: string): boolean {
+  const { footer, status, box } = composer(text);
+  if (!box || composerBusy(footer, status)) return false;
+  return /worked for/i.test(status) || FOOTER_DRAFT.test(footer) || FOOTER_DONE.test(footer);
 }

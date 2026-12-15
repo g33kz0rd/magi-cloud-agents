@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { paneLooksBusy } from "./activity.js";
+import { paneAtPrompt, paneLooksBusy } from "./activity.js";
 import { parsePaneStatus } from "./tmux.js";
 
 const idleThinkingFooter = `
@@ -33,8 +33,24 @@ const working = `
   Shift+Tab:mode  │  Ctrl+c:cancel  │  Ctrl+b:send to bg  │  Ctrl+x:shortcuts   [unified]
 `;
 
+const typingAtPrompt = `
+Worked for 3m52s
+
+  ╭────────────────────────────────╮
+  │ ❯ we need to find a better way │
+  ╰────────────── Grok 4.7 ────────╯
+
+  Enter:send  │  Alt+Enter:newline  │  Shift+Tab:mode  │  Ctrl+x:shortcuts   [unified]
+`;
+
 test("an idle footer that expands a finished thinking block is not work", () => {
   assert.equal(paneLooksBusy(idleThinkingFooter), false);
+  assert.equal(paneAtPrompt(idleThinkingFooter), true);
+});
+
+test("typing the next message at a finished prompt is not work", () => {
+  assert.equal(paneLooksBusy(typingAtPrompt), false);
+  assert.equal(paneAtPrompt(typingAtPrompt), true);
 });
 
 test("the word thinking in scrollback does not keep a session working", () => {
@@ -43,6 +59,7 @@ test("the word thinking in scrollback does not keep a session working", () => {
 
 test("a spinner and cancel footer mean the agent is working", () => {
   assert.equal(paneLooksBusy(working), true);
+  assert.equal(paneAtPrompt(working), false);
 });
 
 test("an interrupt footer means the agent is working", () => {

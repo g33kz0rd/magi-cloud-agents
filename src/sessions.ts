@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { paneLooksBusy } from "./activity.js";
+import { paneAtPrompt, paneLooksBusy } from "./activity.js";
 import { configureOpenCode, ensureAgentConfigs } from "./agent-config.js";
 import type { AgentCli } from "./agents.js";
 import { cursorLocalEnv, newAgentSessionId, openCodeModel, resolvedCommand } from "./agents.js";
@@ -708,8 +708,16 @@ const titleTicks = new Map<string, number>();
 
 function agentBusy(tmuxName: string, pid: number | null, text: string): boolean | null {
   const body = text.replace(/\r/g, "").replace(/\d{1,2}:\d{2}(:\d{2})?/g, "").trim();
-  const hinted = paneLooksBusy(text);
   const stats = treeCpu(pid || 0);
+  // A finished composer stays finished while the next line is typed. CPU from
+  // the idle Grok host, and the changing draft, are not a running turn.
+  if (paneAtPrompt(text)) {
+    const prev = activity.get(tmuxName);
+    const quiet = (prev?.quiet ?? 0) + 1;
+    activity.set(tmuxName, { body, cpu: stats.cpu, quiet });
+    return quiet < 2 ? null : false;
+  }
+  const hinted = paneLooksBusy(text);
   const prev = activity.get(tmuxName);
   if (!prev) {
     activity.set(tmuxName, { body, cpu: stats.cpu, quiet: 0 });
