@@ -20,7 +20,15 @@ function composer(text: string): { footer: string; status: string; box: boolean 
       break;
     }
   }
-  const status = (box >= 0 ? lines.slice(Math.max(0, box - 6), box) : lines.slice(-6)).join("\n");
+  // The status line can sit well above the box, with a run of blank rows between them.
+  const above: string[] = [];
+  if (box >= 0) {
+    for (let i = box - 1; i >= 0 && above.length < 4; i--) {
+      const line = lines[i] ?? "";
+      if (line.trim()) above.push(line);
+    }
+  }
+  const status = (box >= 0 ? above : lines.slice(-6)).join("\n");
   return { footer, status, box: box >= 0 };
 }
 

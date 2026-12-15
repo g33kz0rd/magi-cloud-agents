@@ -48,9 +48,25 @@ test("an idle footer that expands a finished thinking block is not work", () => 
   assert.equal(paneAtPrompt(idleThinkingFooter), true);
 });
 
+const workedForAboveBlanks = `
+Worked for 3m44s
+
+${"\n".repeat(12)}
+  ╭────────────────────────────────╮
+  │ ❯                              │
+  ╰────────────── Grok 4.7 ────────╯
+
+  Shift+Tab:mode  │  Ctrl+x:shortcuts   [unified]
+`;
+
 test("typing the next message at a finished prompt is not work", () => {
   assert.equal(paneLooksBusy(typingAtPrompt), false);
   assert.equal(paneAtPrompt(typingAtPrompt), true);
+});
+
+test("a finished status stays idle when blank rows separate it from the box", () => {
+  assert.equal(paneLooksBusy(workedForAboveBlanks), false);
+  assert.equal(paneAtPrompt(workedForAboveBlanks), true);
 });
 
 test("the word thinking in scrollback does not keep a session working", () => {
@@ -60,6 +76,12 @@ test("the word thinking in scrollback does not keep a session working", () => {
 test("a spinner and cancel footer mean the agent is working", () => {
   assert.equal(paneLooksBusy(working), true);
   assert.equal(paneAtPrompt(working), false);
+});
+
+test("a spinner stays work when blank rows separate it from the box", () => {
+  const spaced = working.replace("╭", `${"\n".repeat(12)}╭`);
+  assert.equal(paneLooksBusy(spaced), true);
+  assert.equal(paneAtPrompt(spaced), false);
 });
 
 test("an interrupt footer means the agent is working", () => {
