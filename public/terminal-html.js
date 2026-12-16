@@ -422,6 +422,64 @@
     return /^(?:unified(?:-alpha)?|stable|alpha|enterprise|legacy)$/i.test(String(label || "").trim());
   }
 
+  function queueAct(label) {
+    const name = String(label || "").replace(/\s+/g, " ").trim().toLowerCase();
+    if (/^(?:send now|steer)$/.test(name) || name === "\u2934") return "steer";
+    if (name === "edit" || name === "\u270e" || name === "\u270f") return "edit";
+    if (/^(?:remove|x)$/.test(name) || name === "\u2715" || name === "\u2717" || name === "\u00d7") return "remove";
+    return "";
+  }
+
+  function isQueueHeader(text) {
+    const line = String(text || "").replace(/\s+/g, " ").trim();
+    if (!line || line.length > 80) return false;
+    if (/^(?:[^\w\s]{0,4}\s*)?\d+\s+queued(?:\s*,\s*enter to send now)?$/i.test(line)) return true;
+    if (/^queued(?:\s*[·•]\s*enter to send now)?$/i.test(line)) return true;
+    if (/^\d+\s+more prompts?\s+waiting\b/i.test(line)) return true;
+    return false;
+  }
+
+  function isFrameLine(chars) {
+    let marks = 0;
+    let other = 0;
+    const cells = Array.isArray(chars) ? chars : [];
+    for (let i = 0; i < cells.length; i += 1) {
+      if (!String(cells[i].ch || "").trim()) continue;
+      if (BOX.test(cells[i].ch)) marks += 1;
+      else other += 1;
+    }
+    return marks > 0 && other === 0;
+  }
+
+  function queueActionList(rowButtons, row) {
+    const found = { steer: null, edit: null, remove: null };
+    const list = Array.isArray(rowButtons) ? rowButtons : [];
+    for (let i = 0; i < list.length; i += 1) {
+      const act = queueAct(list[i].label);
+      if (!act || found[act]) continue;
+      found[act] = { act, cmd: list[i].cmd, col: list[i].col, row: list[i].row, cell: true };
+    }
+    const line = row > 0 ? row : 1;
+    const fallback = {
+      steer: { act: "steer", cmd: "enter", col: 1, row: line, cell: false },
+      edit: { act: "edit", cmd: "key:e", col: 1, row: line, cell: false },
+      remove: { act: "remove", cmd: "key:x", col: 1, row: line, cell: false },
+    };
+    return ["steer", "edit", "remove"].map((act) => found[act] || fallback[act]);
+  }
+
+  function queueLabel(act) {
+    if (act === "steer") return "Steer";
+    if (act === "edit") return "Edit";
+    return "Remove";
+  }
+
+  function queueSvg(act) {
+    if (act === "steer") return '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 12.5 L12.5 3.5 M7.5 3.5 H12.5 V8.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    if (act === "edit") return '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9.2 2.8 L13.2 6.8 L5.2 14.8 H1.2 V10.8 Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>';
+    return '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4 L12 12 M12 4 L4 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
+  }
+
   function isThinking(text) {
     const line = String(text || "").replace(/\s+/g, " ").trim();
     if (!line || line.length > 96) return false;
@@ -510,6 +568,7 @@
     }
     const blocks = [];
     let separated = true;
+    let queueFollows = false;
     let codeOpen = false;
     const codeLines = [];
     function flushCode() {
@@ -528,6 +587,20 @@
         prev.inlines.push(...next);
       } else blocks.push({ kind, inlines: next });
       separated = false;
+    }
+    function pushQueue(body, rowButtons, row) {
+      const next = trimInlines(body);
+      const text = inlineText(next).trim();
+      const prev = blocks[blocks.length - 1];
+      if (!text) {
+        if (prev && prev.kind === "queue") {
+          const extra = queueActionList(rowButtons, row);
+          for (let n = 0; n < extra.length; n += 1) if (extra[n].cell) prev.actions[n] = extra[n];
+        }
+        return;
+      }
+      blocks.push({ kind: "queue", inlines: next, actions: queueActionList(rowButtons, row) });
+      separated = true;
     }
     for (let i = 0; i < logical.length; i += 1) {
       const parts = logical[i].parts;
@@ -550,6 +623,14 @@
       }
       const prose = trimInlines(inlines);
       const proseText = inlineText(prose).trim();
+      const frame = scanned.some((item) => isFrameLine(item.chars));
+      const queueHeader = isQueueHeader(proseText);
+      const onlyQueueButtons = buttons.length > 0 && buttons.every((button) => queueAct(button.label));
+      const markedQueue = onlyQueueButtons && buttons.some((button) => {
+        const act = queueAct(button.label);
+        return act === "steer" || act === "edit";
+      });
+      const queueRowNumber = parts.length ? parts[0].row + 1 : 1;
       const fence = proseText === "```";
       if (codeOpen) {
         if (fence) {
@@ -579,28 +660,54 @@
           && !field.placeholder;
         if (boxOnly || !wantsInput(field, cursorRow, rowCount, buttons.length)) field = null;
       }
+      const composerLine = Boolean(field && PROMPT.test(field.raw) && !markedQueue && !queueHeader);
+      if (frame || composerLine) queueFollows = false;
+      if (field && !composerLine && (queueHeader || markedQueue || queueFollows)) field = null;
       if (isDroppedActivity(proseText) || isModelStatus(proseText)) {
+        queueFollows = false;
         separated = true;
         const channel = buttons.filter((button) => isChannelLabel(button.label));
         if (channel.length) blocks.push({ kind: "actions", items: channel.map(publicButton) });
         continue;
       }
       if (!proseText && !buttons.length && !field) {
+        if (frame) queueFollows = false;
+        separated = true;
+        continue;
+      }
+      if (queueHeader && (onlyQueueButtons || !buttons.length)) {
+        queueFollows = true;
         separated = true;
         continue;
       }
       if (field) {
+        queueFollows = false;
         flushCode();
         separated = true;
         if (buttons.length) blocks.push({ kind: "actions", items: buttons.map(publicButton) });
         continue;
       }
+      if (buttons.length && !onlyQueueButtons) queueFollows = false;
+      if (markedQueue || (queueFollows && proseText && !isChrome(proseText) && !isThinking(proseText) && !isNote(proseText))) {
+        flushCode();
+        const shown = asUser(prose);
+        pushQueue(shown && shown.length ? shown : prose, buttons, queueRowNumber);
+        queueFollows = true;
+        continue;
+      }
+      if (!proseText && onlyQueueButtons && blocks.length && blocks[blocks.length - 1].kind === "queue") {
+        pushQueue([], buttons, queueRowNumber);
+        separated = true;
+        continue;
+      }
       if (!proseText && buttons.length) {
+        queueFollows = false;
         flushCode();
         separated = true;
         blocks.push({ kind: "actions", items: buttons.map(publicButton) });
         continue;
       }
+      queueFollows = false;
       flushCode();
       const split = columnSplit(prose);
       const body = !split.side || sideIsMeta(split.side) ? split.inlines : prose;
@@ -638,6 +745,12 @@
       }
     }
     flushCode();
+    const queued = [];
+    for (let q = 0; q < blocks.length; q += 1) if (blocks[q].kind === "queue") queued.push(blocks[q]);
+    for (let q = 0; q < queued.length; q += 1) {
+      queued[q].index = q;
+      queued[q].count = queued.length;
+    }
     const text = blocks.map(blockPlain).join("\n").trim();
     return { cols, rows: rowCount, text, blocks, links: collectLinks(blocks) };
   }
@@ -686,6 +799,14 @@
     if (block.kind === "note") return `<p class="html-note${block.aside ? " html-aside" : ""}">${renderInlines(block.inlines)}</p>`;
     if (block.kind === "paragraph") return `<p>${renderInlines(block.inlines)}</p>`;
     if (block.kind === "code") return `<pre class="html-code">${escapeText(block.text)}</pre>`;
+    if (block.kind === "queue") {
+      const actions = Array.isArray(block.actions) ? block.actions : [];
+      const buttons = actions.map((item) => {
+        const remove = item.act === "remove" ? " html-queue-remove" : "";
+        return `<button type="button" class="html-queue-icon${remove}" data-act="button" data-queue="${escapeAttr(item.act)}" data-queue-index="${block.index | 0}" data-queue-count="${block.count | 0}" data-queue-cell="${item.cell ? "1" : "0"}" data-cmd="${escapeAttr(publicCmd(item.cmd))}" data-col="${item.col | 0}" data-row="${item.row | 0}" aria-label="${escapeAttr(queueLabel(item.act))}" title="${escapeAttr(queueLabel(item.act))}">${queueSvg(item.act)}</button>`;
+      });
+      return `<div class="html-queue"><p class="html-queue-text">${renderInlines(block.inlines)}</p><div class="html-queue-actions">${buttons.join("")}</div></div>`;
+    }
     if (block.kind === "actions") {
       const items = Array.isArray(block.items) ? block.items : [];
       const buttons = items.map((item) => {

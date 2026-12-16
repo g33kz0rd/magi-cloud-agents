@@ -85,6 +85,38 @@
       cursor: pointer;
     }
     .html-button:hover { border-color: #7dd3fc; color: white; }
+    .html-queue {
+      display: flex;
+      align-items: flex-start;
+      gap: 0.75rem;
+      margin: 0.45rem 0;
+      padding: 0.45rem 0.7rem;
+      border: 1px solid #2e2e36;
+      border-radius: 0.6rem;
+      background: #141418;
+    }
+    .html-queue .html-queue-text { flex: 1 1 auto; margin: 0; min-width: 0; }
+    @media (max-width: 767px) {
+      .html-queue-icon { width: 44px; height: 44px; }
+    }
+    .html-queue-actions { display: flex; gap: 0.35rem; flex: none; }
+    .html-queue-icon {
+      appearance: none;
+      width: 36px;
+      height: 36px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border: 1px solid #3f3f46;
+      border-radius: 0.45rem;
+      background: #1c1c22;
+      color: #e7e5e4;
+      cursor: pointer;
+      padding: 0;
+    }
+    .html-queue-icon svg { width: 16px; height: 16px; display: block; }
+    .html-queue-icon:hover { border-color: #7dd3fc; color: white; }
+    .html-queue-icon.html-queue-remove:hover { border-color: #f87171; color: #fecaca; }
     .html-field { margin: 1.25rem 0 0; }
     .html-field label { display: flex; flex-direction: column; gap: 0.4rem; }
     .html-field-name { font-size: 0.75rem; letter-spacing: 0.04em; text-transform: uppercase; color: #a1a1aa; }
@@ -2826,6 +2858,21 @@
       }
       sendInput("\r");
     }
+    function runQueue(button) {
+      const act = button.dataset.queue || "";
+      if (button.dataset.queueCell === "1" && mouseTracking()) {
+        mouseClick(button.dataset.col, button.dataset.row);
+        return;
+      }
+      const index = Number(button.dataset.queueIndex);
+      const count = Number(button.dataset.queueCount);
+      const ups = Math.max(1, (count > 0 ? count : 1) - (index >= 0 ? index : 0));
+      let seq = "\u001b[A".repeat(ups);
+      if (act === "edit") seq += "e";
+      else if (act === "remove") seq += "x";
+      else seq += "\r";
+      sendInput(seq);
+    }
     function commitField(field, submit) {
       const api = window.TerminalHtml;
       if (!api || typeof api.fieldKeys !== "function") return;
@@ -2850,7 +2897,8 @@
       const button = event.target.closest("button[data-act='button']");
       if (!button) return;
       event.preventDefault();
-      runButton(button);
+      if (button.dataset.queue) runQueue(button);
+      else runButton(button);
     });
     htmlTermBox.addEventListener("submit", (event) => {
       if (!htmlViewActive()) return;

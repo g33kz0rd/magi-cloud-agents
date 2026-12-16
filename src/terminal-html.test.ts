@@ -198,6 +198,41 @@ test("a live thinking line sits on the right", () => {
   assert.equal(rendered.includes("html-aside\">stop"), false);
 });
 
+test("a queued prompt has steer, edit, and remove icons", () => {
+  const page = html.pageFromLines([
+    { runs: [{ text: "> earlier question" }] },
+    { runs: [{ text: "" }] },
+    { runs: [{ text: "the answer" }] },
+    { runs: [{ text: "The queued prompts stay visible in the answer." }] },
+    { runs: [{ text: " · 2 queued, Enter to send now" }] },
+    { runs: [{ text: "> fix the border" }, { text: "  [edit] " }, { text: "[Send now]" }] },
+    { runs: [{ text: "> align the thinking" }, { text: "  [edit] " }, { text: "[Send now]" }] },
+  ], { cursorRow: -1, rows: 64 });
+  const rendered = html.renderPage(page);
+  assert.equal((rendered.match(/class="html-queue"/g) || []).length, 2);
+  assert.match(rendered, /html-queue-text">fix the border</);
+  assert.match(rendered, /html-queue-text">align the thinking</);
+  assert.match(rendered, /data-queue="steer"[^>]*data-queue-index="0"[^>]*data-queue-count="2"[^>]*data-queue-cell="1"/);
+  assert.match(rendered, /data-queue="edit"/);
+  assert.match(rendered, /data-queue="remove"[^>]*data-queue-cell="0"/);
+  assert.match(rendered, /aria-label="Steer"/);
+  assert.match(rendered, /aria-label="Edit"/);
+  assert.match(rendered, /aria-label="Remove"/);
+  assert.equal(rendered.includes("Send now"), false);
+  assert.equal(rendered.includes("2 queued"), false);
+  assert.match(rendered, /html-user">earlier question</);
+  assert.match(rendered, /The queued prompts stay visible/);
+  const plain = html.pageFromLines([
+    { runs: [{ text: "1 queued" }] },
+    { runs: [{ text: "fix the border" }] },
+    { runs: [{ text: "align the thinking" }] },
+  ], { cursorRow: -1, rows: 64 });
+  const plainHtml = html.renderPage(plain);
+  assert.equal((plainHtml.match(/class="html-queue"/g) || []).length, 2);
+  assert.match(plainHtml, /data-queue="steer"[^>]*data-queue-cell="0"/);
+  assert.match(plainHtml, /data-queue-index="1"[^>]*data-queue-count="2"/);
+});
+
 test("a user turn opens a section with a divider after the first", () => {
   const page = html.pageFromLines([
     { runs: [{ text: "> first question" }] },
@@ -246,5 +281,7 @@ test("the page serves the html view toggle from both copies", () => {
   assert.match(web, /resizeSendTimer/);
   assert.match(web, /html-user/);
   assert.match(web, /html-section \+ \.html-section/);
+  assert.match(web, /html-queue/);
+  assert.match(web, /function runQueue/);
   assert.match(web, /200×64/);
 });
