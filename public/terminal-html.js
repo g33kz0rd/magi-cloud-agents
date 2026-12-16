@@ -422,6 +422,12 @@
     return /^(?:unified(?:-alpha)?|stable|alpha|enterprise|legacy)$/i.test(String(label || "").trim());
   }
 
+  function isThinking(text) {
+    const line = String(text || "").replace(/\s+/g, " ").trim();
+    if (!line || line.length > 96) return false;
+    return /^(?:[^\w\s]{1,3}\s*)?Thinking(?:\.{2,}|\u2026)(?=\s|$)/i.test(line);
+  }
+
   function fileNameOf(raw) {
     const token = String(raw || "").trim();
     if (/^https?:\/\//i.test(token)) {
@@ -621,6 +627,9 @@
         } else if (parts.length === 1 && isTitle(parts[0], body, buttons)) {
           blocks.push({ kind: "title", inlines: trimInlines(body) });
           separated = true;
+        } else if (bodyText && isThinking(bodyText)) {
+          blocks.push({ kind: "note", aside: true, inlines: trimInlines(body) });
+          separated = true;
         } else if (bodyText) pushJoined("paragraph", body);
       }
       if (buttons.length) {
@@ -679,7 +688,7 @@
       const block = blocks[i];
       if (block.kind === "title") parts.push(`<h2>${renderInlines(block.inlines)}</h2>`);
       else if (block.kind === "user") parts.push(`<p class="html-user">${renderInlines(block.inlines)}</p>`);
-      else if (block.kind === "note") parts.push(`<p class="html-note">${renderInlines(block.inlines)}</p>`);
+      else if (block.kind === "note") parts.push(`<p class="html-note${block.aside ? " html-aside" : ""}">${renderInlines(block.inlines)}</p>`);
       else if (block.kind === "paragraph") parts.push(`<p>${renderInlines(block.inlines)}</p>`);
       else if (block.kind === "code") parts.push(`<pre class="html-code">${escapeText(block.text)}</pre>`);
       else if (block.kind === "actions") {

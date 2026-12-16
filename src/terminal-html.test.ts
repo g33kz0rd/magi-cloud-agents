@@ -185,6 +185,19 @@ test("worked, explored, and the model line stay off the page, and the channel ch
   assert.equal(rendered.includes("Worked for"), false);
 });
 
+test("a live thinking line sits on the right", () => {
+  const page = html.pageFromLines([
+    { runs: [{ text: "an X icon to remove it." }] },
+    { runs: [{ text: "* Thinking... 3.4s 15s ↓123k" }] },
+    { runs: [{ text: " [stop] " }] },
+  ], { cursorRow: -1, rows: 64 });
+  const rendered = html.renderPage(page);
+  assert.match(rendered, /class="html-note html-aside"/);
+  assert.match(rendered, /Thinking\.\.\. 3\.4s 15s/);
+  assert.match(rendered, />stop</);
+  assert.equal(rendered.includes("html-aside\">stop"), false);
+});
+
 test("a pasted archive url or path becomes the filename", () => {
   const archive = html.promptTokens("https://github.com/g33kz0rd/magi-cloud-agents/archive/refs/heads/master.zip");
   assert.equal(archive.length, 1);
