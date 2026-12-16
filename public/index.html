@@ -197,7 +197,8 @@
       #ai-modal > *,
       #repo-info-modal > *,
       #archive-modal > *,
-      #session-modal > * {
+      #session-modal > *,
+      #cancel-session-modal > * {
         max-height: calc(100dvh - 1.5rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
         padding: 1rem;
       }
@@ -556,8 +557,19 @@
       <input id="session-file-input" type="file" multiple class="hidden" />
       <input id="session-folder-input" type="file" multiple webkitdirectory class="hidden" />
       <select id="session-model" class="w-full bg-surface-950 border border-surface-700 rounded-lg px-3 py-2 text-xs font-mono text-emerald-400"></select>
-      <div class="flex flex-wrap justify-end items-center gap-2"><span class="mr-auto text-[11px] text-zinc-500 hidden sm:inline">Ctrl+Enter to start</span><button type="button" data-close class="px-3 py-1.5 text-xs rounded-lg bg-surface-800">Cancel</button><button id="test-btn" type="button" class="px-4 py-1.5 text-xs rounded-lg bg-surface-800 border border-surface-700">Test</button><button id="launch-btn" class="px-4 py-1.5 text-xs rounded-lg bg-emerald-600 text-white">Start</button></div>
+      <div class="flex flex-wrap justify-end items-center gap-2"><span class="mr-auto text-[11px] text-zinc-500 hidden sm:inline">Ctrl+Enter to start</span><button id="session-cancel" type="button" data-close class="px-3 py-1.5 text-xs rounded-lg bg-surface-800">Cancel</button><button id="test-btn" type="button" class="px-4 py-1.5 text-xs rounded-lg bg-surface-800 border border-surface-700">Test</button><button id="launch-btn" class="px-4 py-1.5 text-xs rounded-lg bg-emerald-600 text-white">Start</button></div>
     </form>
+  </div>
+
+  <div id="cancel-session-modal" class="hidden fixed inset-0 z-[80] bg-black/70 flex items-center justify-center p-4" role="alertdialog" aria-modal="true" aria-labelledby="cancel-session-title" aria-describedby="cancel-session-note">
+    <div class="bg-surface-900 border border-surface-700 rounded-xl max-w-sm w-full p-6 space-y-4">
+      <h3 id="cancel-session-title" class="text-white font-semibold">Cancel new session?</h3>
+      <p id="cancel-session-note" class="text-sm text-zinc-300">The prompt will be lost.</p>
+      <div class="flex justify-end gap-2">
+        <button id="cancel-session-keep" type="button" class="px-3 py-1.5 text-xs rounded-lg bg-surface-800 text-zinc-100">Keep editing</button>
+        <button id="cancel-session-discard" type="button" class="px-3 py-1.5 text-xs rounded-lg bg-amber-600 text-white">Cancel session</button>
+      </div>
+    </div>
   </div>
 
   <div id="row-action-menu" role="menu" class="hidden fixed z-[70] w-40 rounded-lg border border-surface-700 bg-surface-900 py-1 shadow-lg">
@@ -582,6 +594,7 @@
     let renameEpoch = 0;
     let term = null, fit = null, ws = null, connectedId = "", attachId = "", booted = false, reopenView = "";
     let sessionFiles = [];
+    let sessionCancelFocus = null;
     let launchingSession = false;
     let mobileKeyboard = false, mobileKeyboardLock = 0, mobileKeyboardBlur = 0;
     let htmlSnapshot = "";
@@ -2851,46 +2864,9 @@
       void saveRename(event.target.dataset.renameId, event.target.value);
     });
     document.addEventListener("keydown", (event) => {
-      if (event.target?.id === "rename-input") {
-        if (event.key === "Escape") {
-          event.preventDefault();
-          event.stopPropagation();
-          renameCancel = true;
-          state.renaming = null;
-          renderSidebar();
-          renderHeader();
-          paintRenameSurfaces();
-          renameCancel = false;
-        } else if (event.key === "Enter") {
-          event.preventDefault();
-          void saveRename(event.target.dataset.renameId, event.target.value);
-        }
-        return;
-      }
-      if (event.key !== "Escape") return;
-      if (event.target?.id === "session-search" && event.target.value) {
-        event.target.value = "";
-        paintSearchClear();
-        renderSidebar();
-        return;
-      }
-      if (event.target?.id === "archive-search" && event.target.value) {
-        event.target.value = "";
-        paintArchiveSearchClear();
-        const modal = document.getElementById("archive-modal");
-        if (modal.dataset.slug) openArchiveModal(modal.dataset.slug, modal.dataset.path || "");
-        return;
-      }
-      if (!document.getElementById("session-menu-pop").classList.contains("hidden")) {
-        setSessionMenu(false);
-        return;
-      }
-      if (state.rowMenuId) {
-        closeRowMenu();
-        return;
-      }
-      if (!document.getElementById("app-view").classList.contains("nav-open")) return;
-      setNav(false);
+      if (event.target?.id !== "rename-input" || event.key !== "Enter") return;
+      event.preventDefault();
+      void saveRename(event.target.dataset.renameId, event.target.value);
     });
     document.getElementById("google-login").addEventListener("click", () => {
       if (parseRoute()) sessionStorage.setItem("ca-next", location.pathname);
@@ -3034,9 +3010,143 @@
         await refresh();
       } catch (err) { toast(err.message, { sticky: true }); }
     });
+    function layerOpen(id) {
+      const el = document.getElementById(id);
+      return Boolean(el && !el.classList.contains("hidden"));
+    }
+    function popupOpen(id) {
+      const el = document.getElementById(id);
+      if (!el || el.classList.contains("hidden")) return false;
+      return el.getClientRects().length > 0;
+    }
+    function sessionDraftNote() {
+      const prompt = document.getElementById("session-prompt")?.value.trim() || "";
+      const name = document.getElementById("session-name")?.value.trim() || "";
+      const repo = creatingNewRepo() ? (document.getElementById("new-repo-name")?.value.trim() || "") : "";
+      const files = sessionFiles.length > 0;
+      if (!prompt && !name && !repo && !files) return "";
+      if (prompt && files) return "The prompt and attached files will be lost.";
+      if (prompt) return "The prompt will be lost.";
+      if (files) return "The attached files will be lost.";
+      if (repo && name) return "The repository name and session name will be lost.";
+      if (repo) return "The repository name will be lost.";
+      return "The session name will be lost.";
+    }
+    function hideCancelSession() {
+      const modal = document.getElementById("cancel-session-modal");
+      if (!modal || modal.classList.contains("hidden")) return;
+      modal.classList.add("hidden");
+      const back = sessionCancelFocus;
+      sessionCancelFocus = null;
+      if (back && layerOpen("session-modal") && document.getElementById("session-modal").contains(back)) back.focus();
+    }
+    function showCancelSession() {
+      const note = sessionDraftNote();
+      if (!note) return;
+      document.getElementById("cancel-session-note").textContent = note;
+      sessionCancelFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      document.getElementById("cancel-session-modal").classList.remove("hidden");
+      document.getElementById("cancel-session-keep").focus();
+    }
+    function closeSessionModal() {
+      document.getElementById("session-modal")?.classList.add("hidden");
+      document.getElementById("cancel-session-modal")?.classList.add("hidden");
+      sessionCancelFocus = null;
+    }
+    function requestCloseSession() {
+      if (!layerOpen("session-modal") || launchingSession) return;
+      if (sessionDraftNote()) {
+        showCancelSession();
+        return;
+      }
+      closeSessionModal();
+    }
+    function cancelRename() {
+      renameCancel = true;
+      state.renaming = null;
+      renderSidebar();
+      renderHeader();
+      paintRenameSurfaces();
+      renameCancel = false;
+    }
+    function closePlanUsage() {
+      planPinned = false;
+      const button = document.getElementById("plan-usage");
+      if (document.activeElement === button) button.blur();
+      paintPlanUsage(false);
+    }
+    function dismissOverlay(event) {
+      if (layerOpen("cancel-session-modal")) {
+        hideCancelSession();
+        return true;
+      }
+      if (event.target?.id === "rename-input") {
+        cancelRename();
+        return true;
+      }
+      if (popupOpen("row-action-menu")) {
+        closeRowMenu();
+        return true;
+      }
+      if (layerOpen("session-modal")) {
+        requestCloseSession();
+        return true;
+      }
+      if (layerOpen("archive-modal")) {
+        const search = document.getElementById("archive-search");
+        if (event.target === search && search.value) {
+          search.value = "";
+          paintArchiveSearchClear();
+          const modal = document.getElementById("archive-modal");
+          if (modal.dataset.slug) openArchiveModal(modal.dataset.slug, modal.dataset.path || "");
+          return true;
+        }
+        hideModal("archive-modal");
+        return true;
+      }
+      if (layerOpen("repo-info-modal")) {
+        hideModal("repo-info-modal");
+        return true;
+      }
+      if (layerOpen("ai-modal")) {
+        hideModal("ai-modal");
+        return true;
+      }
+      if (popupOpen("session-menu-pop")) {
+        setSessionMenu(false);
+        return true;
+      }
+      if (state.rowMenuId) closeRowMenu();
+      if (planUsageOpen()) {
+        closePlanUsage();
+        return true;
+      }
+      if (document.getElementById("app-view")?.classList.contains("nav-open")) {
+        setNav(false);
+        return true;
+      }
+      if (event.target?.id === "session-search" && event.target.value) {
+        event.target.value = "";
+        paintSearchClear();
+        renderSidebar();
+        return true;
+      }
+      return false;
+    }
     document.querySelectorAll("[data-close]").forEach((button) => button.addEventListener("click", () => {
-      button.closest(".fixed").classList.add("hidden");
+      const layer = button.closest(".fixed");
+      if (!layer) return;
+      if (layer.id === "session-modal") {
+        requestCloseSession();
+        return;
+      }
+      layer.classList.add("hidden");
     }));
+    document.getElementById("cancel-session-keep").addEventListener("click", hideCancelSession);
+    document.getElementById("cancel-session-discard").addEventListener("click", closeSessionModal);
+    document.getElementById("cancel-session-modal").addEventListener("click", (event) => {
+      if (event.target.id === "cancel-session-modal") hideCancelSession();
+    });
     let planPinned = false;
     let planPointer = "mouse";
     let planTouchAt = 0;
@@ -3096,12 +3206,11 @@
       paintPlanUsage(false);
     });
     document.addEventListener("keydown", (event) => {
-      if (event.key !== "Escape") return;
-      planPinned = false;
-      const button = document.getElementById("plan-usage");
-      if (document.activeElement === button) button.blur();
-      paintPlanUsage(false);
-    });
+      if (event.key !== "Escape" || event.repeat || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
+      if (!dismissOverlay(event)) return;
+      event.preventDefault();
+      event.stopPropagation();
+    }, true);
     document.getElementById("open-ai").addEventListener("click", async () => {
       setNav(false);
       state.providers = await api("/api/providers");
@@ -3230,6 +3339,7 @@
       document.getElementById("session-prompt").value = "";
       sessionFiles = [];
       renderSessionFiles();
+      document.getElementById("cancel-session-modal").classList.add("hidden");
       document.getElementById("session-modal").classList.remove("hidden");
       paintNewRepo();
       paintSessionLock();
@@ -3545,7 +3655,7 @@
         localStorage.setItem("ca-session", state.activeId);
         if (created.queued) toast("Waiting for the other session to stop working.");
         if (created.suspended?.length) toast(`Suspended ${created.suspended.join(", ")}.`);
-        document.getElementById("session-modal").classList.add("hidden");
+        closeSessionModal();
         await selectSession(state.activeId);
       } finally {
         if (token) discardUpload(token);
@@ -3570,7 +3680,7 @@
       } catch (err) { toast(err.message, { sticky: true }); }
     });
     document.addEventListener("keydown", (event) => {
-      if (document.getElementById("session-modal").classList.contains("hidden")) return;
+      if (!layerOpen("session-modal") || layerOpen("cancel-session-modal")) return;
       if (event.key !== "Enter" || !event.ctrlKey || event.shiftKey || event.altKey || event.repeat) return;
       event.preventDefault();
       document.getElementById("session-form").requestSubmit();
