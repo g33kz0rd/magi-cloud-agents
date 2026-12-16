@@ -400,9 +400,64 @@
 
   function isNote(text) {
     const line = String(text || "").trim();
-    if (/^[◆•▸▼]\s*(?:Thought for|Explored|Edited|Searched|Read|Ran)\b/.test(line)) return true;
-    if (/^(?:Thought for \d|Explored \d|Edited \d|Searched \d|Read \d|Read \S*[/.]\S*|Ran \d)/.test(line)) return true;
+    if (isDroppedActivity(line)) return false;
+    if (/^[◆•▸▼]\s*(?:Thought for|Edited|Searched|Read|Ran)\b/.test(line)) return true;
+    if (/^(?:Thought for \d|Edited \d|Searched \d|Read \d|Read \S*[/.]\S*|Ran \d)/.test(line)) return true;
     return false;
+  }
+
+  function isModelStatus(text) {
+    const line = String(text || "").replace(/\s+/g, " ").trim();
+    if (!line || line.length > 80) return false;
+    return /^Grok\s+\d+(?:\.\d+)*\s*(?:\([^)]*\))?(?:\s*[·•]\s*\S.*)?$/.test(line);
+  }
+
+  function isDroppedActivity(text) {
+    const line = String(text || "").replace(/^[◆•▸▼]\s*/, "").replace(/\s+/g, " ").trim();
+    if (!line || line.length > 120) return false;
+    return /^(?:Worked for|Explored)\b/i.test(line);
+  }
+
+  function isChannelLabel(label) {
+    return /^(?:unified(?:-alpha)?|stable|alpha|enterprise|legacy)$/i.test(String(label || "").trim());
+  }
+
+  function fileNameOf(raw) {
+    const token = String(raw || "").trim();
+    if (/^https?:\/\//i.test(token)) {
+      const path = token.replace(/^https?:\/\/[^/?#]+/i, "").split("?")[0].split("#")[0];
+      let segment = path.split("/").filter(Boolean).pop() || "";
+      try { segment = decodeURIComponent(segment); } catch { /* keep the raw segment */ }
+      if (segment) return segment;
+      return token.replace(/^https?:\/\//i, "").split(/[/?#]/)[0];
+    }
+    if (token.startsWith("/") && !/\s/.test(token)) return token.split("/").filter(Boolean).pop() || "";
+    return "";
+  }
+
+  function promptTokens(text) {
+    const value = String(text || "");
+    const out = [];
+    const re = /https?:\/\/[^\s]+|\/[^\s]+/g;
+    let last = 0;
+    let match = re.exec(value);
+    while (match) {
+      let token = match[0];
+      let extra = "";
+      while (token.length && /[.,);:!?]$/.test(token)) {
+        extra = token.slice(-1) + extra;
+        token = token.slice(0, -1);
+      }
+      const name = fileNameOf(token);
+      if (match.index > last) out.push({ kind: "text", text: value.slice(last, match.index) });
+      if (name) out.push({ kind: "file", href: token, name });
+      else out.push({ kind: "text", text: token });
+      if (extra) out.push({ kind: "text", text: extra });
+      last = match.index + match[0].length;
+      match = re.exec(value);
+    }
+    if (last < value.length) out.push({ kind: "text", text: value.slice(last) });
+    return out;
   }
 
   function asUser(inlines) {
@@ -484,6 +539,9 @@
         if (piece.cut && piece.inlines.length && p < parts.length - 1) inlines.push({ text: " " });
         if (parts[p].row === cursorRow) cursorPart = scanned[scanned.length - 1];
       }
+      for (let b = buttons.length - 1; b >= 0; b -= 1) {
+        if (isModelStatus(buttons[b].label)) buttons.splice(b, 1);
+      }
       const prose = trimInlines(inlines);
       const proseText = inlineText(prose).trim();
       const fence = proseText === "```";
@@ -514,6 +572,12 @@
           && !field.value
           && !field.placeholder;
         if (boxOnly || !wantsInput(field, cursorRow, rowCount, buttons.length)) field = null;
+      }
+      if (isDroppedActivity(proseText) || isModelStatus(proseText)) {
+        separated = true;
+        const channel = buttons.filter((button) => isChannelLabel(button.label));
+        if (channel.length) blocks.push({ kind: "actions", items: channel.map(publicButton) });
+        continue;
       }
       if (!proseText && !buttons.length && !field) {
         separated = true;
@@ -623,7 +687,8 @@
         parts.push('<div class="html-actions">');
         for (let j = 0; j < items.length; j += 1) {
           const item = items[j];
-          parts.push(`<button type="button" class="html-button" data-act="button" data-cmd="${escapeAttr(publicCmd(item.cmd))}" data-col="${item.col | 0}" data-row="${item.row | 0}">${escapeText(item.label)}</button>`);
+          const channel = isChannelLabel(item.label) ? " html-channel" : "";
+          parts.push(`<button type="button" class="html-button${channel}" data-act="button" data-cmd="${escapeAttr(publicCmd(item.cmd))}" data-col="${item.col | 0}" data-row="${item.row | 0}">${escapeText(item.label)}</button>`);
         }
         parts.push("</div>");
       }
@@ -644,5 +709,6 @@
     fieldKeys,
     pageFromLines,
     renderPage,
+    promptTokens,
   };
 });

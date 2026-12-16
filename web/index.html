@@ -68,7 +68,8 @@
     .html-page a { color: #7dd3fc; text-decoration: underline; text-underline-offset: 2px; }
     .html-page a:hover { color: #e0f2fe; }
     .html-page strong { color: #fafaf9; font-weight: 600; }
-    .html-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.85rem 0; }
+    .html-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.85rem 0; align-items: center; }
+    .html-button.html-channel { margin-left: auto; }
     .html-button {
       appearance: none;
       border: 1px solid #3f3f46;
@@ -116,7 +117,8 @@
     .html-composer { flex: none; width: 100%; border-top: 1px solid #2e2e36; background: #16161a; padding: 0.85rem 1rem calc(0.9rem + env(safe-area-inset-bottom)); text-align: left; }
     .html-composer-inner { width: 100%; max-width: none; margin: 0; display: flex; gap: 0.75rem; align-items: flex-end; }
     .html-composer label { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 0.35rem; }
-    .html-composer textarea {
+    .html-composer textarea,
+    #html-prompt {
       width: 100%;
       box-sizing: border-box;
       min-height: 4.75rem;
@@ -130,8 +132,40 @@
       font: inherit;
       font-size: 16px;
       line-height: 1.5;
+      white-space: pre-wrap;
+      overflow-y: auto;
     }
-    .html-composer textarea:focus { outline: 2px solid rgba(125, 211, 252, 0.55); outline-offset: 1px; }
+    .html-composer textarea:focus,
+    #html-prompt:focus { outline: 2px solid rgba(125, 211, 252, 0.55); outline-offset: 1px; }
+    #html-prompt:empty::before {
+      content: attr(data-placeholder);
+      color: #71717a;
+    }
+    .html-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.15rem;
+      margin: 0 0.15rem;
+      padding: 0.05rem 0.1rem 0.05rem 0.4rem;
+      border-radius: 0.4rem;
+      background: rgba(56, 189, 248, 0.22);
+      color: #e0f2fe;
+      font-weight: 600;
+      vertical-align: baseline;
+      white-space: nowrap;
+    }
+    .html-chip-x {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      color: #bae6fd;
+      cursor: pointer;
+      font: inherit;
+      font-size: 0.85rem;
+      line-height: 1;
+      padding: 0.15rem 0.3rem;
+    }
+    .html-chip-x:hover { color: white; }
     .html-composer .html-button { min-height: 44px; margin-bottom: 0.1rem; }
     @media (max-width: 640px) {
       .html-composer-inner { flex-wrap: wrap; }
@@ -175,7 +209,8 @@
       #archive-search,
       #session-name,
       #new-repo-name,
-      #rename-input { font-size: 16px; }
+      #rename-input,
+      #html-prompt { font-size: 16px; }
       #session-actions button,
       #session-actions select,
       #nav-toggle,
@@ -410,7 +445,7 @@
                 <div class="html-composer-inner">
                   <label>
                     <span class="html-field-name">Prompt</span>
-                    <textarea id="html-prompt" rows="3" placeholder="Prompt this session" autocomplete="off" enterkeyhint="send"></textarea>
+                    <div id="html-prompt" class="html-prompt" role="textbox" aria-multiline="true" contenteditable="true" data-placeholder="Prompt this session" enterkeyhint="send"></div>
                   </label>
                   <button type="submit" class="html-button">Send</button>
                 </div>
@@ -2304,42 +2339,116 @@
       if (!sessionId || sessionId.length > 80) return "";
       return `ca-prompt:${sessionId}`;
     }
+    function promptValue(root) {
+      let out = "";
+      function walk(node) {
+        node.childNodes.forEach((child) => {
+          if (child.nodeType === 3) out += child.textContent;
+          else if (child.nodeType !== 1) return;
+          else if (child.classList && child.classList.contains("html-chip")) out += child.dataset.ref || "";
+          else if (child.tagName === "BR") out += "\n";
+          else {
+            const blocked = child.tagName === "DIV" || child.tagName === "P";
+            if (blocked && out && !out.endsWith("\n")) out += "\n";
+            walk(child);
+          }
+        });
+      }
+      walk(root);
+      return out.replace(/\u00a0/g, " ").slice(0, 8000);
+    }
+    function chipNode(href, name) {
+      const chip = document.createElement("span");
+      chip.className = "html-chip";
+      chip.contentEditable = "false";
+      chip.dataset.ref = href;
+      chip.title = href;
+      const label = document.createElement("span");
+      label.className = "html-chip-name";
+      label.textContent = name;
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "html-chip-x";
+      remove.setAttribute("aria-label", `Remove ${name}`);
+      remove.textContent = "✕";
+      chip.append(label, remove);
+      return chip;
+    }
+    function fillPrompt(field, text) {
+      const api = window.TerminalHtml;
+      const tokens = api && typeof api.promptTokens === "function" ? api.promptTokens(String(text || "").slice(0, 8000)) : [{ kind: "text", text: String(text || "") }];
+      const frag = document.createDocumentFragment();
+      tokens.forEach((token) => {
+        if (token.kind === "file" && token.href && token.name) frag.appendChild(chipNode(token.href, token.name));
+        else if (token.text) frag.appendChild(document.createTextNode(token.text));
+      });
+      field.replaceChildren(frag);
+    }
     function rememberPrompt() {
       const field = document.getElementById("html-prompt");
       const key = promptKey(state.activeId || state.openingId);
       if (!field || !key) return;
-      try { localStorage.setItem(key, String(field.value || "").slice(0, 8000)); } catch { /* the browser refused the write */ }
+      try { localStorage.setItem(key, promptValue(field)); } catch { /* the browser refused the write */ }
     }
     function restorePrompt(id) {
       const field = document.getElementById("html-prompt");
       if (!field) return;
       const key = promptKey(id);
       if (!key) {
-        field.value = "";
+        field.replaceChildren();
         return;
       }
       let saved = "";
       try { saved = localStorage.getItem(key) || ""; } catch { saved = ""; }
-      field.value = String(saved).slice(0, 8000);
+      fillPrompt(field, saved);
     }
     function forgetPrompt(id) {
       const key = promptKey(id);
       if (!key) return;
       try { localStorage.removeItem(key); } catch { /* already gone */ }
     }
+    function promptRange(field) {
+      const selection = window.getSelection();
+      if (selection && selection.rangeCount && field.contains(selection.anchorNode)) return selection.getRangeAt(0);
+      const range = document.createRange();
+      range.selectNodeContents(field);
+      range.collapse(false);
+      return range;
+    }
     function insertPromptText(text) {
       const field = document.getElementById("html-prompt");
       const chunk = String(text || "");
       if (!field || !chunk || !htmlViewActive()) return false;
-      const value = String(field.value || "");
-      const start = Number.isInteger(field.selectionStart) ? field.selectionStart : value.length;
-      const end = Number.isInteger(field.selectionEnd) ? field.selectionEnd : value.length;
-      let piece = chunk;
-      if (start > 0 && !/\s$/.test(value.slice(0, start)) && !/^\s/.test(piece)) piece = `\n${piece}`;
-      const next = `${value.slice(0, start)}${piece}${value.slice(end)}`.slice(0, 8000);
-      field.value = next;
-      const cursor = Math.min(start + piece.length, next.length);
-      if (typeof field.setSelectionRange === "function") field.setSelectionRange(cursor, cursor);
+      const api = window.TerminalHtml;
+      const range = promptRange(field);
+      const probe = range.cloneRange();
+      probe.setStart(field, 0);
+      const prior = probe.toString();
+      range.deleteContents();
+      const tokens = api && typeof api.promptTokens === "function" ? api.promptTokens(chunk) : [{ kind: "text", text: chunk }];
+      const frag = document.createDocumentFragment();
+      if (prior && !/\s$/.test(prior) && tokens.length && !/^\s/.test(tokens[0].kind === "text" ? tokens[0].text : " ")) {
+        frag.appendChild(document.createTextNode(" "));
+      }
+      let last = null;
+      tokens.forEach((token) => {
+        const node = token.kind === "file" && token.href && token.name ? chipNode(token.href, token.name) : document.createTextNode(token.text || "");
+        frag.appendChild(node);
+        last = node;
+      });
+      range.insertNode(frag);
+      if (last) {
+        const selection = window.getSelection();
+        const caret = document.createRange();
+        caret.setStartAfter(last);
+        caret.collapse(true);
+        if (selection) {
+          selection.removeAllRanges();
+          selection.addRange(caret);
+        }
+      }
+      const stored = promptValue(field);
+      if (stored.length >= 8000) fillPrompt(field, stored);
       rememberPrompt();
       focusPrompt();
       return true;
@@ -2348,10 +2457,10 @@
       const field = document.getElementById("html-prompt");
       const api = window.TerminalHtml;
       if (!field || !htmlViewActive()) return;
-      const next = String(field.value || "").slice(0, 8000);
+      const next = promptValue(field);
       const keys = api && typeof api.fieldKeys === "function" ? api.fieldKeys("", next, true) : `${next}\r`;
       sendInput(keys);
-      field.value = "";
+      field.replaceChildren();
       forgetPrompt(state.activeId || state.openingId);
     }
     function lockHtmlSize() {
@@ -2727,6 +2836,14 @@
     }
     htmlTermBox.addEventListener("click", (event) => {
       if (!htmlViewActive()) return;
+      const remove = event.target.closest(".html-chip-x");
+      if (remove) {
+        event.preventDefault();
+        const chip = remove.closest(".html-chip");
+        if (chip) chip.remove();
+        rememberPrompt();
+        return;
+      }
       if (event.target.closest("a")) return;
       const button = event.target.closest("button[data-act='button']");
       if (!button) return;
@@ -2762,7 +2879,13 @@
       if (!htmlViewActive()) return;
       const transfer = event.clipboardData;
       const files = transfer && transfer.files ? [...transfer.files] : [];
-      if (!files.length) return;
+      if (!files.length) {
+        const pasted = transfer ? transfer.getData("text/plain") : "";
+        if (!pasted || !event.target.closest || !event.target.closest("#html-prompt")) return;
+        event.preventDefault();
+        insertPromptText(pasted);
+        return;
+      }
       event.preventDefault();
       event.stopPropagation();
       const id = state.activeId || state.openingId;

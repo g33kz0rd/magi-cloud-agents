@@ -22,6 +22,7 @@ const html = (sandbox as { TerminalHtml: {
     links: Array<{ href: string; text: string }>;
   };
   renderPage: (page: unknown) => string;
+  promptTokens: (text: string) => Array<{ kind: string; text?: string; href?: string; name?: string }>;
 } }).TerminalHtml;
 
 test("the page view uses the same fixed size the pty is spawned at", () => {
@@ -162,6 +163,39 @@ test("a cursor screen keeps the transcript and drops the clock and the status ba
   assert.match(rendered, /class="html-user"/);
   assert.match(rendered, /class="html-note"/);
   assert.equal(rendered.includes("Shift+Tab"), false);
+  assert.equal(page.text.includes("Explored"), false);
+});
+
+test("worked, explored, and the model line stay off the page, and the channel chip sits on the right", () => {
+  const page = html.pageFromLines([
+    { runs: [{ text: "Worked for 2m14s" }] },
+    { runs: [{ text: "Grok 4.7 (high) · always-approve", inverse: true }] },
+    { runs: [{ text: "◆ Explored *.md, 5 files, 8 searches" }] },
+    { runs: [{ text: "The answer stays." }] },
+    { runs: [{ text: "  [unified]" }] },
+  ], { cursorRow: -1, rows: 64 });
+  assert.equal(page.text.includes("Worked for"), false);
+  assert.equal(page.text.includes("Grok 4.7"), false);
+  assert.equal(page.text.includes("Explored"), false);
+  assert.match(page.text, /The answer stays/);
+  const rendered = html.renderPage(page);
+  assert.match(rendered, /class="html-button html-channel"/);
+  assert.match(rendered, />unified</);
+  assert.equal(rendered.includes("always-approve"), false);
+  assert.equal(rendered.includes("Worked for"), false);
+});
+
+test("a pasted archive url or path becomes the filename", () => {
+  const archive = html.promptTokens("https://github.com/g33kz0rd/magi-cloud-agents/archive/refs/heads/master.zip");
+  assert.equal(archive.length, 1);
+  assert.equal(archive[0]?.kind, "file");
+  assert.equal(archive[0]?.name, "master.zip");
+  assert.match(archive[0]?.href || "", /master\.zip$/);
+  const dropped = html.promptTokens("see /tmp/github.com/g33kz0rd/magi-cloud-agents/sess_baf62a4e/drag-n-drop/image.png");
+  assert.equal(dropped[0]?.kind, "text");
+  assert.equal(dropped[1]?.kind, "file");
+  assert.equal(dropped[1]?.name, "image.png");
+  assert.match(dropped[1]?.href || "", /image\.png$/);
 });
 
 test("the page serves the html view toggle from both copies", () => {
@@ -172,6 +206,9 @@ test("the page serves the html view toggle from both copies", () => {
   assert.match(web, /src="\/terminal-html\.js"/);
   assert.match(web, /id="html-screen"/);
   assert.match(web, /id="html-prompt"/);
+  assert.match(web, /html-chip/);
+  assert.match(web, /contenteditable="true"/);
+  assert.match(web, /html-channel/);
   assert.match(web, /ca-prompt:/);
   assert.match(web, /insertPromptText/);
   assert.match(web, /id="html-composer"/);
