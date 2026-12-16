@@ -680,28 +680,45 @@
     }).join("");
   }
 
+  function renderBlock(block) {
+    if (block.kind === "title") return `<h2>${renderInlines(block.inlines)}</h2>`;
+    if (block.kind === "user") return `<p class="html-user">${renderInlines(block.inlines)}</p>`;
+    if (block.kind === "note") return `<p class="html-note${block.aside ? " html-aside" : ""}">${renderInlines(block.inlines)}</p>`;
+    if (block.kind === "paragraph") return `<p>${renderInlines(block.inlines)}</p>`;
+    if (block.kind === "code") return `<pre class="html-code">${escapeText(block.text)}</pre>`;
+    if (block.kind === "actions") {
+      const items = Array.isArray(block.items) ? block.items : [];
+      const buttons = items.map((item) => {
+        const channel = isChannelLabel(item.label) ? " html-channel" : "";
+        return `<button type="button" class="html-button${channel}" data-act="button" data-cmd="${escapeAttr(publicCmd(item.cmd))}" data-col="${item.col | 0}" data-row="${item.row | 0}">${escapeText(item.label)}</button>`;
+      });
+      return `<div class="html-actions">${buttons.join("")}</div>`;
+    }
+    return "";
+  }
+
   function renderPage(page) {
     const blocks = page && Array.isArray(page.blocks) ? page.blocks : [];
     if (!blocks.length) return '<article class="html-page"><p class="html-empty">Waiting for the session.</p></article>';
     const parts = ['<article class="html-page">'];
+    let open = false;
+    function closeSection() {
+      if (!open) return;
+      parts.push("</section>");
+      open = false;
+    }
     for (let i = 0; i < blocks.length; i += 1) {
       const block = blocks[i];
-      if (block.kind === "title") parts.push(`<h2>${renderInlines(block.inlines)}</h2>`);
-      else if (block.kind === "user") parts.push(`<p class="html-user">${renderInlines(block.inlines)}</p>`);
-      else if (block.kind === "note") parts.push(`<p class="html-note${block.aside ? " html-aside" : ""}">${renderInlines(block.inlines)}</p>`);
-      else if (block.kind === "paragraph") parts.push(`<p>${renderInlines(block.inlines)}</p>`);
-      else if (block.kind === "code") parts.push(`<pre class="html-code">${escapeText(block.text)}</pre>`);
-      else if (block.kind === "actions") {
-        const items = Array.isArray(block.items) ? block.items : [];
-        parts.push('<div class="html-actions">');
-        for (let j = 0; j < items.length; j += 1) {
-          const item = items[j];
-          const channel = isChannelLabel(item.label) ? " html-channel" : "";
-          parts.push(`<button type="button" class="html-button${channel}" data-act="button" data-cmd="${escapeAttr(publicCmd(item.cmd))}" data-col="${item.col | 0}" data-row="${item.row | 0}">${escapeText(item.label)}</button>`);
-        }
-        parts.push("</div>");
+      const html = renderBlock(block);
+      if (!html) continue;
+      if (block.kind === "user" && open) closeSection();
+      if (!open) {
+        parts.push('<section class="html-section">');
+        open = true;
       }
+      parts.push(html);
     }
+    closeSection();
     parts.push("</article>");
     return parts.join("");
   }

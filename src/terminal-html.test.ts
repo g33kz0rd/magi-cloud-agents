@@ -198,6 +198,22 @@ test("a live thinking line sits on the right", () => {
   assert.equal(rendered.includes("html-aside\">stop"), false);
 });
 
+test("a user turn opens a section with a divider after the first", () => {
+  const page = html.pageFromLines([
+    { runs: [{ text: "> first question" }] },
+    { runs: [{ text: "" }] },
+    { runs: [{ text: "first answer" }] },
+    { runs: [{ text: "" }] },
+    { runs: [{ text: "> second question" }] },
+    { runs: [{ text: "" }] },
+    { runs: [{ text: "second answer" }] },
+  ], { cursorRow: -1, rows: 64 });
+  const rendered = html.renderPage(page);
+  assert.equal((rendered.match(/<section class="html-section">/g) || []).length, 2);
+  assert.match(rendered, /html-section"><p class="html-user">first question<\/p><p>first answer<\/p><\/section>/);
+  assert.match(rendered, /html-section"><p class="html-user">second question<\/p><p>second answer<\/p><\/section>/);
+});
+
 test("a pasted archive url or path becomes the filename", () => {
   const archive = html.promptTokens("https://github.com/g33kz0rd/magi-cloud-agents/archive/refs/heads/master.zip");
   assert.equal(archive.length, 1);
@@ -229,5 +245,6 @@ test("the page serves the html view toggle from both copies", () => {
   assert.match(web, /fitTerminalSoon/);
   assert.match(web, /resizeSendTimer/);
   assert.match(web, /html-user/);
+  assert.match(web, /html-section \+ \.html-section/);
   assert.match(web, /200×64/);
 });
