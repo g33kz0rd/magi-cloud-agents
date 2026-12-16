@@ -65,8 +65,8 @@ test("parsed pages keep links, buttons, and the cursor field", () => {
   assert.equal(page.blocks[0]?.kind, "title");
   assert.equal(page.links.some((link) => link.href === "https://example.com/docs"), true);
   assert.equal(page.links.some((link) => link.href === "https://example.com/guide" && link.text === "the guide"), true);
-  const input = page.blocks.find((block) => block.kind === "input");
-  assert.equal(input?.value, "hello");
+  assert.equal(page.blocks.some((block) => block.kind === "input"), false);
+  assert.equal(page.text.includes("hello"), false);
   const send = page.blocks.flatMap((block) => block.items || []).find((item) => item.label === "Send");
   const cancel = page.blocks.flatMap((block) => block.items || []).find((item) => item.label === "Cancel");
   const accept = page.blocks.flatMap((block) => block.items || []).find((item) => item.label === "Accept");
@@ -81,9 +81,8 @@ test("a dim composer is a placeholder and unsafe urls are not links", () => {
     { runs: [{ text: "Ask anything", dim: true }] },
     { runs: [{ text: "click", href: "javascript:alert(1)" }] },
   ], { cursorRow: 0, cursorCol: 0, rows: 64 });
-  const input = page.blocks.find((block) => block.kind === "input");
-  assert.equal(input?.value, "");
-  assert.equal(input?.placeholder, "Ask anything");
+  assert.equal(page.blocks.some((block) => block.kind === "input"), false);
+  assert.equal(page.text.includes("Ask anything"), false);
   assert.equal(page.links.length, 0);
   assert.equal(html.safeHref("javascript:alert(1)"), "");
   assert.equal(html.safeHref("data:text/html,hi"), "");
@@ -105,11 +104,13 @@ test("the page renders fields and buttons and escapes text", () => {
   const page = html.pageFromLines([
     { runs: [{ text: "<b>&" }] },
     { runs: [{ text: " [Send] " }] },
-  ], { cursorRow: 0, cursorCol: 0, rows: 64 });
+  ], { cursorRow: -1, rows: 64 });
   const rendered = html.renderPage(page);
   assert.equal(rendered.includes("<b>"), false);
   assert.match(rendered, /&lt;b&gt;&amp;/);
-  assert.match(rendered, /<form class="html-field">/);
+  assert.equal(rendered.includes("<form class=\"html-field\">"), false);
+  assert.equal(rendered.includes("<textarea"), false);
+  assert.equal(rendered.includes("<input"), false);
   assert.match(rendered, /data-cmd="enter"/);
   assert.match(rendered, /<button type="button"/);
   assert.equal(rendered.includes("javascript:"), false);
@@ -171,6 +172,8 @@ test("the page serves the html view toggle from both copies", () => {
   assert.match(web, /src="\/terminal-html\.js"/);
   assert.match(web, /id="html-screen"/);
   assert.match(web, /id="html-prompt"/);
+  assert.match(web, /ca-prompt:/);
+  assert.match(web, /insertPromptText/);
   assert.match(web, /id="html-composer"/);
   assert.match(web, /html-field/);
   assert.match(web, /fitTerminalSoon/);

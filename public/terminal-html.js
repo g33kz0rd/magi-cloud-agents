@@ -522,15 +522,6 @@
       if (field) {
         flushCode();
         separated = true;
-        blocks.push({
-          kind: "input",
-          label: fieldLabel(blocks),
-          value: field.value,
-          placeholder: field.placeholder,
-          col: cursorCol + 1,
-          row: cursorRow + 1,
-          multiline: parts.length > 1 || field.value.length > 60,
-        });
         if (buttons.length) blocks.push({ kind: "actions", items: buttons.map(publicButton) });
         continue;
       }
@@ -635,14 +626,6 @@
           parts.push(`<button type="button" class="html-button" data-act="button" data-cmd="${escapeAttr(publicCmd(item.cmd))}" data-col="${item.col | 0}" data-row="${item.row | 0}">${escapeText(item.label)}</button>`);
         }
         parts.push("</div>");
-      } else if (block.kind === "input") {
-        const placeholder = block.placeholder ? ` placeholder="${escapeAttr(block.placeholder)}"` : "";
-        const common = ` data-field="composer" data-act="field" data-value="${escapeAttr(block.value || "")}" data-col="${block.col | 0}" data-row="${block.row | 0}" autocomplete="off"${placeholder}`;
-        parts.push('<form class="html-field">');
-        parts.push(`<label><span class="html-field-name">${escapeText(block.label || "Message")}</span>`);
-        if (block.multiline) parts.push(`<textarea${common} rows="4">${escapeText(block.value || "")}</textarea>`);
-        else parts.push(`<input type="text"${common} value="${escapeAttr(block.value || "")}">`);
-        parts.push("</label></form>");
       }
     }
     parts.push("</article>");

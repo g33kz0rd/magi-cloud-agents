@@ -787,6 +787,7 @@
       }
       state.activeId = id;
       localStorage.setItem("ca-session", id);
+      restorePrompt(id);
       connectedId = "";
       reopenView = "";
       if (ws) { ws.close(); ws = null; }
@@ -1620,7 +1621,11 @@
           linked.push(data.path);
         } catch (err) {
           hideDropOverlay();
-          if (linked.length) pasteIntoSession(linked.join("\n"));
+          if (linked.length) {
+            const pasted = linked.join("\n");
+            if (htmlViewActive()) insertPromptText(pasted);
+            else pasteIntoSession(pasted);
+          }
           toast(linked.length ? `${err.message} Linked ${linked.length} before it stopped.` : err.message);
           return;
         }
@@ -1630,7 +1635,9 @@
         toast("Files must be 32 MB or smaller");
         return;
       }
-      if (!pasteIntoSession(linked.join("\n"))) return;
+      const pasted = linked.join("\n");
+      const delivered = htmlViewActive() ? insertPromptText(pasted) : pasteIntoSession(pasted);
+      if (!delivered) return;
       const label = linked.length === 1 ? linked[0] : `${linked.length} files`;
       toast(`Linked ${label} into this session${skipped ? ` (${skipped} too large)` : ""}`);
     }
@@ -2279,6 +2286,51 @@
       const field = document.getElementById("html-prompt");
       if (field) field.focus({ preventScroll: true });
     }
+    function promptKey(id) {
+      const sessionId = String(id || "");
+      if (!sessionId || sessionId.length > 80) return "";
+      return `ca-prompt:${sessionId}`;
+    }
+    function rememberPrompt() {
+      const field = document.getElementById("html-prompt");
+      const key = promptKey(state.activeId || state.openingId);
+      if (!field || !key) return;
+      try { localStorage.setItem(key, String(field.value || "").slice(0, 8000)); } catch { /* the browser refused the write */ }
+    }
+    function restorePrompt(id) {
+      const field = document.getElementById("html-prompt");
+      if (!field) return;
+      const key = promptKey(id);
+      if (!key) {
+        field.value = "";
+        return;
+      }
+      let saved = "";
+      try { saved = localStorage.getItem(key) || ""; } catch { saved = ""; }
+      field.value = String(saved).slice(0, 8000);
+    }
+    function forgetPrompt(id) {
+      const key = promptKey(id);
+      if (!key) return;
+      try { localStorage.removeItem(key); } catch { /* already gone */ }
+    }
+    function insertPromptText(text) {
+      const field = document.getElementById("html-prompt");
+      const chunk = String(text || "");
+      if (!field || !chunk || !htmlViewActive()) return false;
+      const value = String(field.value || "");
+      const start = Number.isInteger(field.selectionStart) ? field.selectionStart : value.length;
+      const end = Number.isInteger(field.selectionEnd) ? field.selectionEnd : value.length;
+      let piece = chunk;
+      if (start > 0 && !/\s$/.test(value.slice(0, start)) && !/^\s/.test(piece)) piece = `\n${piece}`;
+      const next = `${value.slice(0, start)}${piece}${value.slice(end)}`.slice(0, 8000);
+      field.value = next;
+      const cursor = Math.min(start + piece.length, next.length);
+      if (typeof field.setSelectionRange === "function") field.setSelectionRange(cursor, cursor);
+      rememberPrompt();
+      focusPrompt();
+      return true;
+    }
     function sendPrompt() {
       const field = document.getElementById("html-prompt");
       const api = window.TerminalHtml;
@@ -2287,6 +2339,7 @@
       const keys = api && typeof api.fieldKeys === "function" ? api.fieldKeys("", next, true) : `${next}\r`;
       sendInput(keys);
       field.value = "";
+      forgetPrompt(state.activeId || state.openingId);
     }
     function lockHtmlSize() {
       const api = window.TerminalHtml;
@@ -2303,6 +2356,7 @@
       resetHtmlPage();
       scheduleHtmlPaint();
       fitHtmlScreen();
+      restorePrompt(state.activeId || state.openingId);
       focusPrompt();
     }
     function unlockHtmlSize() {
@@ -2507,6 +2561,7 @@
       } catch {}
     }
     async function boot() {
+      restorePrompt(state.activeId);
       bindSessionDrop();
       bindSessionAttach();
       paintVersion(APP_VERSION);
@@ -2690,7 +2745,25 @@
       event.preventDefault();
       commitField(field, true);
     });
+    htmlTermBox.addEventListener("paste", (event) => {
+      if (!htmlViewActive()) return;
+      const transfer = event.clipboardData;
+      const files = transfer && transfer.files ? [...transfer.files] : [];
+      if (!files.length) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const id = state.activeId || state.openingId;
+      if (!id) {
+        toast("Select a session first");
+        return;
+      }
+      linkDroppedFiles(id, files.map((file) => ({ file, relative: file.name })));
+    });
     htmlTermBox.addEventListener("input", (event) => {
+      if (event.target && event.target.id === "html-prompt") {
+        rememberPrompt();
+        return;
+      }
       const field = event.target.closest && event.target.closest("[data-field='composer']");
       if (!field) return;
       htmlDraft = { value: field.value, start: field.selectionStart, end: field.selectionEnd };
