@@ -451,7 +451,7 @@
               <button type="button" id="session-menu-archive" role="menuitem" class="flex w-full items-center px-3 py-2 text-left text-sm text-zinc-100 hover:bg-surface-800">Archive</button>
             </div>
           </div>
-          <button id="new-session-btn" class="shrink-0 px-3 py-1.5 text-xs rounded-md bg-emerald-600 hover:bg-emerald-500 text-white whitespace-nowrap"><span class="sm:hidden">New</span><span class="hidden sm:inline">New Session</span></button>
+          <button id="new-session-btn" type="button" title="New session (Ctrl+N)" aria-keyshortcuts="Control+N" class="shrink-0 px-3 py-1.5 text-xs rounded-md bg-emerald-600 hover:bg-emerald-500 text-white whitespace-nowrap"><span class="sm:hidden">New</span><span class="hidden sm:inline">New Session</span></button>
         </div>
       </header>
       <div class="hidden md:flex px-5 py-2 border-b border-surface-800 items-center justify-end text-xs">
@@ -594,39 +594,39 @@
 
   <div id="session-modal" class="hidden fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
     <form id="session-form" class="bg-surface-900 border border-surface-700 rounded-xl max-w-lg w-full p-6 space-y-3 max-h-[90vh] overflow-y-auto">
-      <div class="flex justify-between"><h3 class="text-white font-semibold">New session</h3><button type="button" data-close class="text-zinc-400">✕</button></div>
+      <div class="flex justify-between"><h3 class="text-white font-semibold">New session</h3><button type="button" data-close tabindex="7" class="text-zinc-400">✕</button></div>
       <label id="create-repo-row" class="flex items-center gap-2 text-sm text-zinc-200">
-        <input id="create-repo" type="checkbox" />
+        <input id="create-repo" type="checkbox" tabindex="7" />
         Create a new repository
       </label>
-      <select id="session-repo" class="w-full bg-surface-950 border border-surface-700 rounded-lg px-3 py-2 text-sm"></select>
+      <select id="session-repo" tabindex="1" class="w-full bg-surface-950 border border-surface-700 rounded-lg px-3 py-2 text-sm"></select>
       <div id="new-repo-fields" class="hidden space-y-2">
-        <input id="new-repo-name" type="text" maxlength="100" autocomplete="off" placeholder="repository-name" aria-label="Repository name" class="w-full bg-surface-950 border border-surface-700 rounded-lg px-3 py-2 text-sm font-mono" />
+        <input id="new-repo-name" type="text" maxlength="100" autocomplete="off" placeholder="repository-name" aria-label="Repository name" tabindex="1" class="w-full bg-surface-950 border border-surface-700 rounded-lg px-3 py-2 text-sm font-mono" />
         <label class="flex items-center gap-2 text-sm text-zinc-300">
-          <input id="new-repo-private" type="checkbox" />
+          <input id="new-repo-private" type="checkbox" tabindex="1" />
           Private
         </label>
       </div>
-      <input id="session-name" type="text" maxlength="120" autocomplete="off" placeholder="Session name (optional)" aria-label="Session name" class="w-full bg-surface-950 border border-surface-700 rounded-lg px-3 py-2 text-sm" />
+      <input id="session-name" type="text" maxlength="120" autocomplete="off" placeholder="Session name (optional)" aria-label="Session name" tabindex="4" class="w-full bg-surface-950 border border-surface-700 rounded-lg px-3 py-2 text-sm" />
       <p id="lock-warning" class="hidden text-xs text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-lg p-3"></p>
       <div class="grid grid-cols-2 gap-2">
-        <button type="button" id="pick-opencode" class="py-2 rounded-md text-xs font-mono border">opencode</button>
-        <button type="button" id="pick-cursor" class="py-2 rounded-md text-xs font-mono border">cursor-cli</button>
+        <button type="button" id="pick-opencode" tabindex="7" class="py-2 rounded-md text-xs font-mono border">opencode</button>
+        <button type="button" id="pick-cursor" tabindex="7" class="py-2 rounded-md text-xs font-mono border">cursor-cli</button>
       </div>
       <p id="cli-note" class="text-[11px] text-zinc-500">The prompt is sent to the agent on the default branch. It commits there and pushes. No pull requests. If another session is working, this one waits until that session stops, then starts.</p>
-      <textarea id="session-prompt" required rows="6" placeholder="What should the agent do?" class="w-full bg-surface-950 border border-surface-700 rounded-lg px-3 py-2 text-sm"></textarea>
+      <textarea id="session-prompt" required rows="6" tabindex="2" placeholder="What should the agent do?" class="w-full bg-surface-950 border border-surface-700 rounded-lg px-3 py-2 text-sm"></textarea>
       <div id="session-drop" class="rounded-lg border border-dashed border-surface-700 bg-surface-950 px-3 py-3 text-xs text-zinc-400">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <span>Drop files here, or <button type="button" id="session-file-btn" class="text-emerald-300 hover:text-emerald-200">choose files</button> or <button type="button" id="session-folder-btn" class="text-emerald-300 hover:text-emerald-200">a folder</button></span>
+          <span>Drop files here, or <button type="button" id="session-file-btn" tabindex="3" class="text-emerald-300 hover:text-emerald-200">choose files</button> or <button type="button" id="session-folder-btn" tabindex="3" class="text-emerald-300 hover:text-emerald-200">a folder</button></span>
           <span id="session-file-count" class="text-zinc-500"></span>
         </div>
         <p class="mt-1 text-[11px] text-zinc-500">They are saved and sent with the prompt when the session starts.</p>
         <ul id="session-file-list" class="mt-2 max-h-28 space-y-1 overflow-y-auto hidden"></ul>
       </div>
-      <input id="session-file-input" type="file" multiple class="hidden" />
-      <input id="session-folder-input" type="file" multiple webkitdirectory class="hidden" />
-      <select id="session-model" class="w-full bg-surface-950 border border-surface-700 rounded-lg px-3 py-2 text-xs font-mono text-emerald-400"></select>
-      <div class="flex flex-wrap justify-end items-center gap-2"><span class="mr-auto text-[11px] text-zinc-500 hidden sm:inline">Ctrl+Enter to start</span><button id="session-cancel" type="button" data-close class="px-3 py-1.5 text-xs rounded-lg bg-surface-800">Cancel</button><button id="test-btn" type="button" class="px-4 py-1.5 text-xs rounded-lg bg-surface-800 border border-surface-700">Test</button><button id="launch-btn" class="px-4 py-1.5 text-xs rounded-lg bg-emerald-600 text-white">Start</button></div>
+      <input id="session-file-input" type="file" multiple tabindex="-1" class="hidden" />
+      <input id="session-folder-input" type="file" multiple webkitdirectory tabindex="-1" class="hidden" />
+      <select id="session-model" tabindex="5" class="w-full bg-surface-950 border border-surface-700 rounded-lg px-3 py-2 text-xs font-mono text-emerald-400"></select>
+      <div class="flex flex-wrap justify-end items-center gap-2"><span class="mr-auto text-[11px] text-zinc-500 hidden sm:inline">Ctrl+Enter to start</span><button id="session-cancel" type="button" data-close tabindex="7" class="px-3 py-1.5 text-xs rounded-lg bg-surface-800">Cancel</button><button id="test-btn" type="button" tabindex="7" class="px-4 py-1.5 text-xs rounded-lg bg-surface-800 border border-surface-700">Test</button><button id="launch-btn" tabindex="6" class="px-4 py-1.5 text-xs rounded-lg bg-emerald-600 text-white">Start</button></div>
     </form>
   </div>
 
@@ -1797,7 +1797,7 @@
       list.innerHTML = sessionFiles.map((item, index) => `<li class="flex items-center gap-2 rounded-md bg-surface-900 px-2 py-1">
         <span class="min-w-0 flex-1 truncate font-mono text-[11px] text-zinc-200" title="${esc(item.relative)}">${esc(item.relative)}</span>
         <span class="shrink-0 text-[10px] text-zinc-500">${esc(formatBytes(item.file.size))}</span>
-        <button type="button" data-remove-file="${index}" class="shrink-0 text-zinc-500 hover:text-white" title="Remove">✕</button>
+        <button type="button" data-remove-file="${index}" tabindex="3" class="shrink-0 text-zinc-500 hover:text-white" title="Remove">✕</button>
       </li>`).join("");
     }
     function addSessionFiles(dropped) {
@@ -3517,6 +3517,8 @@
       paintNewRepo();
       paintSessionLock();
       if (creatingNewRepo()) document.getElementById("new-repo-name").focus();
+      else if (document.getElementById("session-repo").value) document.getElementById("session-prompt").focus();
+      else document.getElementById("session-repo").focus();
     }
     let repoInfoRequest = 0;
     function fact(label, value) {
@@ -3858,6 +3860,14 @@
       event.preventDefault();
       document.getElementById("session-form").requestSubmit();
     });
+    document.addEventListener("keydown", (event) => {
+      if (event.key !== "n" || !event.ctrlKey || event.shiftKey || event.altKey || event.metaKey || event.repeat) return;
+      if (document.getElementById("app-view")?.classList.contains("hidden")) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (layerOpen("session-modal") || layerOpen("cancel-session-modal")) return;
+      openSessionModal();
+    }, true);
     boot();
   </script>
 </body>
