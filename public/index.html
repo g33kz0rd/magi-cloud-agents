@@ -927,7 +927,7 @@
           renderHeader();
           writeRoute(found.slug, found.session.session_id, true);
           openArchiveModal(found.slug, found.workdir);
-          toast("That session is archived. Unarchive it to put it back in the list, or reopen it to attach the terminal.");
+          toast("That session is archived. Unarchive it to open it, or reopen it if another agent is working on this repo.");
           return;
         }
         toast("Session not found.", { sticky: true });
@@ -3708,11 +3708,11 @@
       restoringArchive = id;
       try {
         await api(`/api/sessions/${encodeURIComponent(id)}/unarchive`, { method: "POST", body: {} });
+        hideModal("archive-modal");
+        closeRowMenu();
+        setNav(false);
         toast("Session unarchived.");
-        await refresh();
-        const found = findSessionRecord(id);
-        if (found && revealTree(found.slug, found.workdir)) renderSidebar();
-        scrollToSession(id);
+        await selectSession(id);
       } finally {
         if (restoringArchive === id) restoringArchive = "";
       }
