@@ -270,6 +270,8 @@ test("the page serves the html view toggle from both copies", () => {
   assert.match(web, /src="\/terminal-html\.js"/);
   assert.match(web, /id="html-screen"/);
   assert.match(web, /id="html-prompt"/);
+  assert.match(web, /aria-labelledby="html-prompt-label"/);
+  assert.doesNotMatch(web, /<label>\s*<span[^>]*>Prompt<\/span>/);
   assert.match(web, /html-chip/);
   assert.match(web, /contenteditable="true"/);
   assert.match(web, /html-channel/);

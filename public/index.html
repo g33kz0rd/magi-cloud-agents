@@ -150,7 +150,7 @@
     .html-empty { color: #a1a1aa; }
     .html-composer { flex: none; width: 100%; border-top: 1px solid #2e2e36; background: #16161a; padding: 0.85rem 1rem calc(0.9rem + env(safe-area-inset-bottom)); text-align: left; }
     .html-composer-inner { width: 100%; max-width: none; margin: 0; display: flex; gap: 0.75rem; align-items: flex-end; }
-    .html-composer label { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 0.35rem; }
+    .html-composer-field { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 0.35rem; }
     .html-composer textarea,
     #html-prompt {
       width: 100%;
@@ -477,10 +477,10 @@
               <div id="html-screen"></div>
               <form id="html-composer" class="html-composer">
                 <div class="html-composer-inner">
-                  <label>
-                    <span class="html-field-name">Prompt</span>
-                    <div id="html-prompt" class="html-prompt" role="textbox" aria-multiline="true" contenteditable="true" data-placeholder="Prompt this session" enterkeyhint="send"></div>
-                  </label>
+                  <div class="html-composer-field">
+                    <span id="html-prompt-label" class="html-field-name">Prompt</span>
+                    <div id="html-prompt" class="html-prompt" role="textbox" aria-multiline="true" aria-labelledby="html-prompt-label" contenteditable="true" data-placeholder="Prompt this session" enterkeyhint="send"></div>
+                  </div>
                   <button type="submit" class="html-button">Send</button>
                 </div>
               </form>
