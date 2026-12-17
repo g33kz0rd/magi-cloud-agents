@@ -614,7 +614,7 @@
         <button type="button" id="pick-cursor" tabindex="7" class="py-2 rounded-md text-xs font-mono border">cursor-cli</button>
       </div>
       <p id="cli-note" class="text-[11px] text-zinc-500">The prompt is sent to the agent on the default branch. It commits there and pushes. No pull requests. If another session is working, this one waits until that session stops, then starts.</p>
-      <textarea id="session-prompt" required rows="6" tabindex="2" placeholder="What should the agent do?" class="w-full bg-surface-950 border border-surface-700 rounded-lg px-3 py-2 text-sm"></textarea>
+      <textarea id="session-prompt" required rows="6" tabindex="2" placeholder="What should the agent do?" disabled class="w-full bg-surface-950 border border-surface-700 rounded-lg px-3 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-40"></textarea>
       <div id="session-drop" class="rounded-lg border border-dashed border-surface-700 bg-surface-950 px-3 py-3 text-xs text-zinc-400">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <span>Drop files here, or <button type="button" id="session-file-btn" tabindex="3" class="text-emerald-300 hover:text-emerald-200">choose files</button> or <button type="button" id="session-folder-btn" tabindex="3" class="text-emerald-300 hover:text-emerald-200">a folder</button></span>
@@ -626,7 +626,7 @@
       <input id="session-file-input" type="file" multiple tabindex="-1" class="hidden" />
       <input id="session-folder-input" type="file" multiple webkitdirectory tabindex="-1" class="hidden" />
       <select id="session-model" tabindex="5" class="w-full bg-surface-950 border border-surface-700 rounded-lg px-3 py-2 text-xs font-mono text-emerald-400"></select>
-      <div class="flex flex-wrap justify-end items-center gap-2"><span class="mr-auto text-[11px] text-zinc-500 hidden sm:inline">Ctrl+Enter to start</span><button id="session-cancel" type="button" data-close tabindex="7" class="px-3 py-1.5 text-xs rounded-lg bg-surface-800">Cancel</button><button id="test-btn" type="button" tabindex="7" class="px-4 py-1.5 text-xs rounded-lg bg-surface-800 border border-surface-700">Test</button><button id="launch-btn" tabindex="6" class="px-4 py-1.5 text-xs rounded-lg bg-emerald-600 text-white">Start</button></div>
+      <div class="flex flex-wrap justify-end items-center gap-2"><span class="mr-auto text-[11px] text-zinc-500 hidden sm:inline">Ctrl+Enter to start</span><button id="session-cancel" type="button" data-close tabindex="7" class="px-3 py-1.5 text-xs rounded-lg bg-surface-800">Cancel</button><button id="test-btn" type="button" tabindex="7" disabled class="px-4 py-1.5 text-xs rounded-lg bg-surface-800 border border-surface-700 disabled:cursor-not-allowed disabled:opacity-40">Test</button><button id="launch-btn" tabindex="6" disabled class="px-4 py-1.5 text-xs rounded-lg bg-emerald-600 text-white disabled:cursor-not-allowed disabled:opacity-40">Start</button></div>
     </form>
   </div>
 
@@ -3486,6 +3486,9 @@
       const box = document.getElementById("create-repo");
       return Boolean(box?.checked) && !row.classList.contains("hidden");
     }
+    function sessionCanStart() {
+      return creatingNewRepo() || Boolean(selectedSessionTarget());
+    }
     function paintNewRepo() {
       const on = creatingNewRepo();
       document.getElementById("new-repo-fields").classList.toggle("hidden", !on);
@@ -3498,8 +3501,9 @@
         choices.push({ slug: repo.slug, path: "", label: repo.slug });
         for (const child of repo.children || []) choices.push({ slug: repo.slug, path: child.path, label: `${repo.slug} / ${child.path}` });
       }
-      document.getElementById("session-repo").innerHTML = choices.map((choice) => `<option value="${esc(repoOptionValue(choice.slug, choice.path))}">${esc(choice.label)}</option>`).join("");
-      if (slug) document.getElementById("session-repo").value = repoOptionValue(slug, path || "");
+      const select = document.getElementById("session-repo");
+      select.innerHTML = `<option value="">Select repo...</option>${choices.map((choice) => `<option value="${esc(repoOptionValue(choice.slug, choice.path))}">${esc(choice.label)}</option>`).join("")}`;
+      select.value = slug ? repoOptionValue(slug, path || "") : "";
       const pinned = Boolean(slug);
       document.getElementById("create-repo-row").classList.toggle("hidden", pinned);
       document.getElementById("create-repo").checked = !pinned && choices.length === 0;
@@ -3759,10 +3763,13 @@
     function paintSessionLock() {
       const selected = creatingNewRepo() ? null : selectedSessionTarget();
       const warning = document.getElementById("lock-warning");
+      const ready = sessionCanStart();
       const launch = document.getElementById("launch-btn");
       const test = document.getElementById("test-btn");
-      launch.disabled = false;
-      test.disabled = false;
+      const prompt = document.getElementById("session-prompt");
+      launch.disabled = !ready;
+      test.disabled = !ready;
+      prompt.disabled = !ready;
       if (selected?.locked) {
         warning.textContent = `An agent is working on ${selected.label}. This session will wait until it stops, then start.`;
         warning.classList.remove("hidden");
@@ -3770,7 +3777,12 @@
         warning.classList.add("hidden");
       }
     }
-    document.getElementById("session-repo").addEventListener("change", paintSessionLock);
+    document.getElementById("session-repo").addEventListener("change", () => {
+      const prompt = document.getElementById("session-prompt");
+      const wasDisabled = prompt.disabled;
+      paintSessionLock();
+      if (wasDisabled && !prompt.disabled) prompt.focus();
+    });
     document.getElementById("create-repo").addEventListener("change", () => {
       paintNewRepo();
       paintSessionLock();
@@ -3783,7 +3795,7 @@
       if (event.key === "Enter" && !event.ctrlKey) event.preventDefault();
     });
     async function launchSession(prompt) {
-      if (launchingSession) return;
+      if (launchingSession || !sessionCanStart()) return;
       launchingSession = true;
       const launch = document.getElementById("launch-btn");
       const test = document.getElementById("test-btn");
@@ -3857,6 +3869,7 @@
     document.addEventListener("keydown", (event) => {
       if (!layerOpen("session-modal") || layerOpen("cancel-session-modal")) return;
       if (event.key !== "Enter" || !event.ctrlKey || event.shiftKey || event.altKey || event.repeat) return;
+      if (document.getElementById("launch-btn").disabled) return;
       event.preventDefault();
       document.getElementById("session-form").requestSubmit();
     });
