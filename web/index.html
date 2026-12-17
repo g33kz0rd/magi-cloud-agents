@@ -451,7 +451,7 @@
               <button type="button" id="session-menu-archive" role="menuitem" class="flex w-full items-center px-3 py-2 text-left text-sm text-zinc-100 hover:bg-surface-800">Archive</button>
             </div>
           </div>
-          <button id="new-session-btn" type="button" title="New session (Ctrl+N)" aria-keyshortcuts="Control+N" class="shrink-0 px-3 py-1.5 text-xs rounded-md bg-emerald-600 hover:bg-emerald-500 text-white whitespace-nowrap"><span class="sm:hidden">New</span><span class="hidden sm:inline">New Session</span></button>
+          <button id="new-session-btn" type="button" title="New session (Ctrl+Alt+N)" aria-keyshortcuts="Control+Alt+N" class="shrink-0 px-3 py-1.5 text-xs rounded-md bg-emerald-600 hover:bg-emerald-500 text-white whitespace-nowrap"><span class="sm:hidden">New</span><span class="hidden sm:inline">New Session</span></button>
         </div>
       </header>
       <div class="hidden md:flex px-5 py-2 border-b border-surface-800 items-center justify-end text-xs">
@@ -3874,7 +3874,8 @@
       document.getElementById("session-form").requestSubmit();
     });
     document.addEventListener("keydown", (event) => {
-      if (event.key !== "n" || !event.ctrlKey || event.shiftKey || event.altKey || event.metaKey || event.repeat) return;
+      const isN = event.code === "KeyN" || event.key === "n" || event.key === "N";
+      if (!isN || !event.ctrlKey || !event.altKey || event.shiftKey || event.metaKey || event.repeat) return;
       if (document.getElementById("app-view")?.classList.contains("hidden")) return;
       event.preventDefault();
       event.stopPropagation();
