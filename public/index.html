@@ -603,7 +603,7 @@
       <div id="new-repo-fields" class="hidden space-y-2">
         <input id="new-repo-name" type="text" maxlength="100" autocomplete="off" placeholder="repository-name" aria-label="Repository name" tabindex="1" class="w-full bg-surface-950 border border-surface-700 rounded-lg px-3 py-2 text-sm font-mono" />
         <label class="flex items-center gap-2 text-sm text-zinc-300">
-          <input id="new-repo-private" type="checkbox" tabindex="1" />
+          <input id="new-repo-private" type="checkbox" tabindex="1" checked />
           Private
         </label>
       </div>
@@ -3508,7 +3508,7 @@
       document.getElementById("create-repo-row").classList.toggle("hidden", pinned);
       document.getElementById("create-repo").checked = !pinned && choices.length === 0;
       document.getElementById("new-repo-name").value = "";
-      document.getElementById("new-repo-private").checked = false;
+      document.getElementById("new-repo-private").checked = true;
       state.cli = defaultAgent();
       paintCli();
       fillModels(document.getElementById("session-model"), state.providers?.default_model || "", state.cli, true);
