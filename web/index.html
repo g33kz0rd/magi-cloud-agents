@@ -451,7 +451,7 @@
               <button type="button" id="session-menu-archive" role="menuitem" class="flex w-full items-center px-3 py-2 text-left text-sm text-zinc-100 hover:bg-surface-800">Archive</button>
             </div>
           </div>
-          <button id="new-session-btn" type="button" title="New session (Ctrl+Alt+N)" aria-keyshortcuts="Control+Alt+N" class="shrink-0 px-3 py-1.5 text-xs rounded-md bg-emerald-600 hover:bg-emerald-500 text-white whitespace-nowrap"><span class="sm:hidden">New</span><span class="hidden sm:inline">New Session</span></button>
+          <button id="new-session-btn" type="button" title="New session (Ctrl+Alt+N). Ctrl+Alt+S uses the selected session's repo." aria-keyshortcuts="Control+Alt+N" class="shrink-0 px-3 py-1.5 text-xs rounded-md bg-emerald-600 hover:bg-emerald-500 text-white whitespace-nowrap"><span class="sm:hidden">New</span><span class="hidden sm:inline">New Session</span></button>
         </div>
       </header>
       <div class="hidden md:flex px-5 py-2 border-b border-surface-800 items-center justify-end text-xs">
@@ -3873,6 +3873,19 @@
       event.preventDefault();
       document.getElementById("session-form").requestSubmit();
     });
+    function openCurrentRepoSession() {
+      const current = active();
+      if (!current?.repo?.slug) return false;
+      const path = current.repo.workdir || "";
+      const repo = state.repos.find((item) => item.slug === current.repo.slug);
+      const child = path ? (repo?.children || []).some((item) => item.path === path) : true;
+      if (!repo || repo.clone_status !== "ready" || !child) {
+        toast("This repository is not ready for a new session.", { sticky: true });
+        return true;
+      }
+      openSessionModal(repo.slug, path);
+      return true;
+    }
     document.addEventListener("keydown", (event) => {
       const isN = event.code === "KeyN" || event.key === "n" || event.key === "N";
       if (!isN || !event.ctrlKey || !event.altKey || event.shiftKey || event.metaKey || event.repeat) return;
@@ -3881,6 +3894,16 @@
       event.stopPropagation();
       if (layerOpen("session-modal") || layerOpen("cancel-session-modal")) return;
       openSessionModal();
+    }, true);
+    document.addEventListener("keydown", (event) => {
+      const isS = event.code === "KeyS" || event.key === "s" || event.key === "S";
+      if (!isS || !event.ctrlKey || !event.altKey || event.shiftKey || event.metaKey || event.repeat) return;
+      if (document.getElementById("app-view")?.classList.contains("hidden")) return;
+      if (!active()) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (layerOpen("session-modal") || layerOpen("cancel-session-modal")) return;
+      openCurrentRepoSession();
     }, true);
     boot();
   </script>
