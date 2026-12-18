@@ -458,6 +458,23 @@ export async function archiveSession(id: string): Promise<ReturnType<typeof publ
   return publicSession(requireSession(id));
 }
 
+/** Finished, suspended, and failed sessions. Working and waiting sessions stay live. */
+export function isInactiveSessionState(state: string): boolean {
+  return state === "finished" || state === "suspended" || state === "error";
+}
+
+export async function archiveInactiveSessions(): Promise<{ archived: number; session_ids: string[] }> {
+  const rows = db()
+    .prepare("SELECT * FROM agent_sessions WHERE state IN ('finished', 'suspended', 'error') ORDER BY updated_at")
+    .all() as SessionRow[];
+  const session_ids: string[] = [];
+  for (const row of rows) {
+    await archiveSession(row.id);
+    session_ids.push(row.id);
+  }
+  return { archived: session_ids.length, session_ids };
+}
+
 /** Put an archived session back in the live list without starting its CLI. */
 export function unarchiveSession(id: string): ReturnType<typeof publicSession> {
   const row = requireSession(id);

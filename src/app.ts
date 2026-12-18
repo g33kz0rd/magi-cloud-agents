@@ -30,7 +30,7 @@ import { latestSessionPage, saveSessionPage } from "./page-db.js";
 import { parseAppPath } from "./page-path.js";
 import { attachPty } from "./pty.js";
 import { createGithubRepo, findRepo, githubRepos, listRepos, queueClone, repoInfo, repoStatus, syncRepo, updateRepoTargets } from "./repos.js";
-import { archiveSession, attachSession, changeModel, createSession, executePlan, renameSession, requireSession, resumeSession, sessionDropDir, sessionInfo, suspendSession, unarchiveSession } from "./sessions.js";
+import { archiveInactiveSessions, archiveSession, attachSession, changeModel, createSession, executePlan, renameSession, requireSession, resumeSession, sessionDropDir, sessionInfo, suspendSession, unarchiveSession } from "./sessions.js";
 import { allowsHtmlView } from "./terminal-view.js";
 import {
   deleteRepoUploads,
@@ -381,6 +381,14 @@ export async function buildApp() {
   app.post("/api/sessions/execute-plan", async (request, reply) => {
     try {
       return await executePlan(request.body as Parameters<typeof executePlan>[0]);
+    } catch (err) {
+      sendError(reply, err, request.log);
+    }
+  });
+
+  app.post("/api/sessions/archive-inactive", async (request, reply) => {
+    try {
+      return await archiveInactiveSessions();
     } catch (err) {
       sendError(reply, err, request.log);
     }

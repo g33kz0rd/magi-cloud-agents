@@ -538,6 +538,7 @@
         <div id="session-actions" class="flex flex-wrap md:flex-nowrap items-center gap-2 min-w-0">
           <select id="model-select" class="min-w-0 flex-1 md:flex-none md:max-w-[16rem] bg-surface-900 border border-surface-700 rounded-md text-xs font-mono text-emerald-400 px-2 py-1"></select>
           <button id="archive-btn" title="Archive session" class="hidden shrink-0 p-1.5 rounded-md bg-surface-800 border border-surface-700 text-zinc-300 hover:text-white" type="button"><svg viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7h18M5 7v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V7M9 11h6"/></svg></button>
+          <button id="archive-inactive-btn" title="Archive all inactive sessions" aria-label="Archive all inactive sessions" class="shrink-0 p-1.5 rounded-md bg-surface-800 border border-surface-700 text-zinc-300 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed" type="button"><svg viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 4h16v3H4z"/><path d="M6 7v3h12V7"/><path d="M3 12h18v3H3z"/><path d="M5 15v5a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-5"/><path d="M10 18h4"/></svg></button>
           <div id="session-menu-wrap" class="relative hidden shrink-0">
             <button id="session-menu" type="button" class="inline-flex items-center justify-center p-1.5 rounded-md bg-surface-800 border border-surface-700 text-zinc-300 hover:text-white" aria-label="Session actions" aria-haspopup="menu" aria-expanded="false" aria-controls="session-menu-pop">
               <svg viewBox="0 0 24 24" class="w-4 h-4" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/></svg>
@@ -1131,6 +1132,16 @@
     function active() {
       return sessions().find((session) => session.session_id === state.activeId) || null;
     }
+    function inactiveSessions() {
+      return sessions().filter((session) => session.state === "finished" || session.state === "suspended" || session.state === "error");
+    }
+    function paintArchiveInactive() {
+      const button = document.getElementById("archive-inactive-btn");
+      if (!button) return;
+      const count = inactiveSessions().length;
+      button.disabled = count === 0;
+      button.title = count === 0 ? "No inactive sessions to archive" : `Archive all inactive sessions (${count})`;
+    }
     function defaultAgent() {
       return state.providers?.default_agent === "opencode" ? "opencode" : "cursor-cli";
     }
@@ -1479,6 +1490,7 @@
         document.getElementById("cwd-label").textContent = state.openingId ? "Opening session…" : "Select a session to attach its tmux pane";
         document.getElementById("tmux-label").textContent = state.openingId || "";
         document.getElementById("archive-btn").classList.add("hidden");
+        paintArchiveInactive();
         paintSessionMenu(false);
         dot.className = state.openingId
           ? "w-2.5 h-2.5 rounded-full bg-emerald-400 shrink-0 animate-pulse"
@@ -1502,6 +1514,7 @@
         ? "w-2.5 h-2.5 rounded-full shrink-0 bg-emerald-400 animate-pulse"
         : `w-2.5 h-2.5 rounded-full shrink-0 ${colors[current.state] || "bg-zinc-500"}`;
       document.getElementById("archive-btn").classList.remove("hidden");
+      paintArchiveInactive();
       paintSessionMenu(true);
       document.getElementById("cwd-label").textContent = `${current.repo.local_path} (${current.branch})`;
       document.getElementById("tmux-label").textContent = current.session_id;
@@ -2783,6 +2796,7 @@
       }
       renderSidebar();
       renderHeader();
+      paintArchiveInactive();
       renderHost();
       paintOpenLists();
       const current = active();
@@ -3314,6 +3328,29 @@
       setSessionMenu(false);
       try {
         await archiveSessionById(current.session_id);
+      } catch (err) { toast(err.message, { sticky: true }); }
+    });
+    document.getElementById("archive-inactive-btn").addEventListener("click", async () => {
+      const list = inactiveSessions();
+      if (!list.length) {
+        toast("No inactive sessions to archive.");
+        return;
+      }
+      const label = list.length === 1 ? "1 inactive session" : `${list.length} inactive sessions`;
+      if (!window.confirm(`Archive ${label}? Working and waiting sessions stay.`)) return;
+      const current = active();
+      const archiveActive = Boolean(current && list.some((session) => session.session_id === current.session_id));
+      const slug = current?.repo?.slug || "";
+      try {
+        const result = await api("/api/sessions/archive-inactive", { method: "POST", body: {} });
+        if (archiveActive) {
+          localStorage.removeItem("ca-session");
+          detachView();
+          writeRoute(slug, "", true);
+        }
+        const archived = Number(result?.archived) || 0;
+        toast(archived === 1 ? "Archived 1 inactive session." : `Archived ${archived} inactive sessions.`);
+        await refresh();
       } catch (err) { toast(err.message, { sticky: true }); }
     });
     document.getElementById("session-menu").addEventListener("click", () => {
