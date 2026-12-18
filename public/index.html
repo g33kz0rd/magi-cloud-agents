@@ -286,6 +286,8 @@
       #session-actions button,
       #session-actions select,
       #nav-toggle,
+      #repo-nav-toggle,
+      #repo-info-close,
       #nav-close {
         min-height: 2.25rem;
       }
@@ -302,7 +304,6 @@
       .session-more,
       #session-menu { min-width: 2.25rem; min-height: 2.25rem; }
       #ai-modal > *,
-      #repo-info-modal > *,
       #archive-modal > *,
       #files-modal > *,
       #session-modal > *,
@@ -467,6 +468,7 @@
     </aside>
 
     <main class="flex-1 flex flex-col min-w-0 min-h-0 w-full">
+      <div id="session-pane" class="flex-1 flex flex-col min-w-0 min-h-0 w-full">
       <header class="relative z-20 px-3 py-2 border-b border-surface-800 flex flex-col gap-2 md:min-h-14 md:px-5 md:py-2 md:flex-row md:items-center md:justify-between md:gap-3">
         <div class="min-w-0 md:flex-1 flex flex-wrap md:flex-nowrap items-center gap-x-2 gap-y-1">
           <button id="nav-toggle" type="button" class="md:hidden shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-surface-800 border border-surface-700 text-xs text-zinc-200" aria-expanded="false" aria-controls="sidebar">
@@ -539,6 +541,48 @@
           </div>
         </div>
       </div>
+      </div>
+      <div id="repo-info-page" class="hidden flex-1 flex flex-col min-w-0 min-h-0 w-full bg-surface-950">
+        <header class="relative z-20 px-3 py-2 border-b border-surface-800 flex items-center gap-2 md:min-h-14 md:px-5">
+          <button id="repo-nav-toggle" type="button" class="md:hidden shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-surface-800 border border-surface-700 text-xs text-zinc-200" aria-expanded="false" aria-controls="sidebar">
+            <svg viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+            Sessions
+          </button>
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-2 min-w-0">
+              <h2 id="repo-info-title" class="text-sm font-semibold text-white truncate">Repository</h2>
+              <button id="repo-sync" type="button" title="Stash changes and pull latest from main or master" class="p-1 rounded text-zinc-400 hover:bg-surface-800 hover:text-emerald-300 disabled:opacity-30">
+                <svg viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 4v11"/><path d="m7 11 5 5 5-5"/><path d="M5 20h14"/></svg>
+              </button>
+            </div>
+            <p id="repo-info-meta" class="text-[11px] font-mono text-zinc-500 truncate"></p>
+          </div>
+          <a id="repo-github" href="https://github.com" target="_blank" rel="noopener noreferrer" class="hidden md:inline-flex shrink-0 px-3 py-1.5 text-xs rounded-md bg-emerald-600 hover:bg-emerald-500 text-white">Open on GitHub</a>
+          <button id="repo-info-close" type="button" class="shrink-0 px-3 py-1.5 text-xs rounded-md bg-surface-800 border border-surface-700 text-zinc-200 hover:text-white" aria-label="Close repository details">Close</button>
+        </header>
+        <div id="repo-info-body" class="flex-1 min-h-0 overflow-y-auto p-3 md:p-6">
+          <div class="w-full max-w-5xl space-y-6">
+            <dl id="repo-info-facts" class="grid gap-2 sm:grid-cols-2 text-sm"></dl>
+            <div>
+              <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <h3 class="text-[11px] uppercase tracking-wide text-zinc-500">Sessions</h3>
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <button id="repo-files" type="button" class="inline-flex items-center gap-1.5 shrink-0 px-2.5 py-1.5 rounded-lg bg-surface-800 border border-surface-700 text-xs text-zinc-200 hover:text-white hover:border-zinc-500">
+                    <svg viewBox="0 0 24 24" class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 3H7a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5"/></svg>
+                    <span id="repo-files-label">Files</span>
+                  </button>
+                  <button id="repo-archives" type="button" class="inline-flex items-center gap-1.5 shrink-0 px-2.5 py-1.5 rounded-lg bg-surface-800 border border-surface-700 text-xs text-zinc-200 hover:text-white hover:border-zinc-500">
+                    <svg viewBox="0 0 24 24" class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 7h18M5 7v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V7M9 11h6"/></svg>
+                    <span id="repo-archives-label">Archived sessions</span>
+                  </button>
+                  <a id="repo-github-compact" href="https://github.com" target="_blank" rel="noopener noreferrer" class="md:hidden inline-flex items-center px-2.5 py-1.5 text-xs rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white">Open on GitHub</a>
+                </div>
+              </div>
+              <div id="repo-info-sessions" class="space-y-2"></div>
+            </div>
+          </div>
+        </div>
+      </div>
     </main>
   </div>
 
@@ -588,44 +632,6 @@
       </div>
       <div class="flex justify-end gap-2"><button type="button" data-close class="px-3 py-1.5 text-xs rounded-lg bg-surface-800">Cancel</button><button class="px-4 py-1.5 text-xs rounded-lg bg-emerald-600 text-white" type="submit">Save</button></div>
     </form>
-  </div>
-
-  <div id="repo-info-modal" class="hidden fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
-    <div class="bg-surface-900 border border-surface-700 rounded-xl max-w-lg w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto">
-      <div class="flex justify-between items-start gap-3">
-        <div class="min-w-0">
-          <div class="flex items-center gap-2 min-w-0">
-            <h3 id="repo-info-title" class="text-white font-semibold truncate">Repository</h3>
-            <button id="repo-sync" type="button" title="Stash changes and pull latest from main or master" class="p-1 rounded text-zinc-400 hover:bg-surface-800 hover:text-emerald-300 disabled:opacity-30">
-              <svg viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 4v11"/><path d="m7 11 5 5 5-5"/><path d="M5 20h14"/></svg>
-            </button>
-          </div>
-          <p id="repo-info-meta" class="text-[11px] font-mono text-zinc-500 truncate"></p>
-        </div>
-        <button type="button" data-close class="text-zinc-400 hover:text-white">✕</button>
-      </div>
-      <dl id="repo-info-facts" class="text-xs"></dl>
-      <div>
-        <div class="flex items-center justify-between gap-2 mb-2">
-          <h4 class="text-[11px] uppercase tracking-wide text-zinc-500">Sessions</h4>
-          <div class="flex items-center gap-1.5 shrink-0">
-            <button id="repo-files" type="button" class="inline-flex items-center gap-1.5 shrink-0 px-2.5 py-1.5 rounded-lg bg-surface-800 border border-surface-700 text-xs text-zinc-200 hover:text-white hover:border-zinc-500">
-              <svg viewBox="0 0 24 24" class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 3H7a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5"/></svg>
-              <span id="repo-files-label">Files</span>
-            </button>
-            <button id="repo-archives" type="button" class="inline-flex items-center gap-1.5 shrink-0 px-2.5 py-1.5 rounded-lg bg-surface-800 border border-surface-700 text-xs text-zinc-200 hover:text-white hover:border-zinc-500">
-              <svg viewBox="0 0 24 24" class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 7h18M5 7v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V7M9 11h6"/></svg>
-              <span id="repo-archives-label">Archived sessions</span>
-            </button>
-          </div>
-        </div>
-        <div id="repo-info-sessions" class="space-y-1"></div>
-      </div>
-      <div class="flex justify-between items-center gap-2 pt-1">
-        <a id="repo-github" href="https://github.com" target="_blank" rel="noopener noreferrer" class="px-3 py-1.5 text-xs rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white">Open on GitHub</a>
-        <button type="button" data-close class="px-3 py-1.5 text-xs rounded-lg bg-surface-800">Close</button>
-      </div>
-    </div>
   </div>
 
   <div id="archive-modal" class="hidden fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
@@ -885,6 +891,43 @@
     function hideModal(id) {
       document.getElementById(id)?.classList.add("hidden");
     }
+    let repoInfoReturn = { path: "/", sessionId: "" };
+    let repoInfoPushed = false;
+    function repoInfoVisible() {
+      const page = document.getElementById("repo-info-page");
+      return Boolean(page && !page.classList.contains("hidden"));
+    }
+    function showRepoInfoPage() {
+      document.getElementById("session-pane")?.classList.add("hidden");
+      document.getElementById("repo-info-page")?.classList.remove("hidden");
+    }
+    function hideRepoInfoPage() {
+      const page = document.getElementById("repo-info-page");
+      if (!page || page.classList.contains("hidden")) return;
+      page.classList.add("hidden");
+      document.getElementById("session-pane")?.classList.remove("hidden");
+      paintHtmlChrome();
+      fitTerminalSoon();
+    }
+    async function closeRepoInfo() {
+      hideModal("archive-modal");
+      hideModal("files-modal");
+      hideRepoInfoPage();
+      if (repoInfoPushed) {
+        repoInfoPushed = false;
+        history.back();
+        return;
+      }
+      const backId = repoInfoReturn.sessionId;
+      const found = backId ? findSessionRecord(backId) : null;
+      if (found && !found.archived) {
+        await selectSession(found.session.session_id);
+        return;
+      }
+      writeRoute("", "", true);
+      renderSidebar();
+      renderHeader();
+    }
 
     function esc(value) {
       return String(value ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
@@ -922,10 +965,12 @@
       return title || session.branch || "New session";
     }
     async function selectSession(id, options = {}) {
+      hideRepoInfoPage();
       const known = findSessionRecord(id);
       const revealed = known ? revealTree(known.slug, known.workdir) : false;
       if (id && state.openingId === id) {
         if (revealed) renderSidebar();
+        renderHeader();
         scrollToSession(id);
         return;
       }
@@ -933,6 +978,7 @@
         if (revealed) renderSidebar();
         const current = active();
         if (current && options.route !== false) writeRoute(current.repo.slug, current.session_id, options.replace === true);
+        renderHeader();
         scrollToSession(id);
         return;
       }
@@ -961,7 +1007,7 @@
       if (!route) {
         if (options.history) {
           detachView();
-          hideModal("repo-info-modal");
+          hideRepoInfoPage();
           hideModal("archive-modal");
           hideModal("files-modal");
           renderSidebar();
@@ -976,7 +1022,7 @@
       if (route.sessionId) {
         const found = findSessionRecord(route.sessionId);
         if (found && !found.archived) {
-          hideModal("repo-info-modal");
+          hideRepoInfoPage();
           hideModal("archive-modal");
           hideModal("files-modal");
           revealTree(found.slug, found.workdir);
@@ -991,7 +1037,7 @@
           return;
         }
         if (found?.archived) {
-          hideModal("repo-info-modal");
+          hideRepoInfoPage();
           hideModal("files-modal");
           detachView();
           revealTree(found.slug, found.workdir);
@@ -1010,13 +1056,11 @@
       }
       hideModal("archive-modal");
       hideModal("files-modal");
-      detachView();
       revealTree(route.slug, "");
       renderSidebar();
-      renderHeader();
       writeRoute(route.slug, "", true);
       document.querySelector(`[data-repo-info="${CSS.escape(route.slug)}"]`)?.scrollIntoView({ block: "nearest" });
-      await openRepoInfo(route.slug, "");
+      await openRepoInfo(route.slug, "", { route: false });
     }
     function sessions() {
       return state.repos.flatMap((repo) => {
@@ -2212,17 +2256,22 @@
     function setNav(open) {
       const app = document.getElementById("app-view");
       const toggle = document.getElementById("nav-toggle");
+      const repoToggle = document.getElementById("repo-nav-toggle");
       const sidebar = document.getElementById("sidebar");
       const show = Boolean(open) && phoneLayout();
       const wasOpen = app.classList.contains("nav-open");
       app.classList.toggle("nav-open", show);
       if (toggle) toggle.setAttribute("aria-expanded", show ? "true" : "false");
+      if (repoToggle) repoToggle.setAttribute("aria-expanded", show ? "true" : "false");
       if (!sidebar) return;
       if (phoneLayout()) sidebar.setAttribute("aria-hidden", show ? "false" : "true");
       else sidebar.removeAttribute("aria-hidden");
       if (!show && state.rowMenuId) closeRowMenu();
       if (show && !wasOpen) sidebar.querySelector("#sidebar-tree button")?.focus();
-      else if (!show && wasOpen && toggle && sidebar.contains(document.activeElement)) toggle.focus();
+      else if (!show && wasOpen && sidebar.contains(document.activeElement)) {
+        const focusToggle = repoInfoVisible() ? repoToggle : toggle;
+        focusToggle?.focus();
+      }
     }
     let viewportResizeTimer = 0;
     let resizeSendTimer = 0;
@@ -2734,8 +2783,13 @@
       if (reloading) return;
       reloading = true;
       try {
-        const current = active();
-        if (current?.repo?.slug) writeRoute(current.repo.slug, current.session_id, true);
+        if (repoInfoVisible()) {
+          const slug = document.getElementById("repo-sync")?.dataset.slug || parseRoute()?.slug || "";
+          if (slug) writeRoute(slug, "", true);
+        } else {
+          const current = active();
+          if (current?.repo?.slug) writeRoute(current.repo.slug, current.session_id, true);
+        }
       } catch {
         /* The page is leaving. The URL already records the open session when it can. */
       }
@@ -3071,6 +3125,9 @@
     document.getElementById("nav-toggle").addEventListener("click", () => {
       setNav(!document.getElementById("app-view").classList.contains("nav-open"));
     });
+    document.getElementById("repo-nav-toggle").addEventListener("click", () => {
+      setNav(!document.getElementById("app-view").classList.contains("nav-open"));
+    });
     document.getElementById("nav-backdrop").addEventListener("click", () => setNav(false));
     document.getElementById("nav-close").addEventListener("click", () => setNav(false));
     function paintSearchClear() {
@@ -3121,6 +3178,7 @@
     });
     window.addEventListener("popstate", () => {
       if (!booted) return;
+      repoInfoPushed = false;
       followRoute({ history: true }).catch((err) => toast(err.message, { sticky: true }));
     });
     document.getElementById("sidebar-tree").addEventListener("click", async (event) => {
@@ -3365,8 +3423,8 @@
         hideModal("archive-modal");
         return true;
       }
-      if (layerOpen("repo-info-modal")) {
-        hideModal("repo-info-modal");
+      if (repoInfoVisible()) {
+        closeRepoInfo().catch((err) => toast(err.message, { sticky: true }));
         return true;
       }
       if (layerOpen("ai-modal")) {
@@ -3614,7 +3672,7 @@
     }
     let repoInfoRequest = 0;
     function fact(label, value) {
-      return `<div class="flex flex-col gap-0.5 py-1.5 border-b border-surface-800 sm:flex-row sm:justify-between sm:gap-4"><dt class="text-zinc-500 shrink-0">${esc(label)}</dt><dd class="text-zinc-200 sm:text-right font-mono break-all">${esc(value || "—")}</dd></div>`;
+      return `<div class="rounded-lg border border-surface-800 bg-surface-900 px-3 py-2.5"><dt class="text-[11px] uppercase tracking-wide text-zinc-500">${esc(label)}</dt><dd class="mt-1 text-zinc-200 font-mono text-xs break-all">${esc(value || "—")}</dd></div>`;
     }
     function formatWhen(value) {
       if (!value) return "";
@@ -3629,7 +3687,7 @@
       return status || "—";
     }
     function paintRepoSessions(repo) {
-      const line = (session) => `<div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg border border-surface-800 px-3 py-2"><span class="truncate min-w-0 text-zinc-200">${esc(sessionName(session))}</span><span class="shrink-0 font-mono text-[10px] text-zinc-500">${esc(session.agent_cli)} · ${esc(session.state)}</span></div>`;
+      const line = (session) => `<button type="button" data-session="${esc(session.session_id)}" class="w-full flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg border border-surface-800 bg-surface-900 px-3 py-2.5 text-left hover:border-zinc-500"><span class="truncate min-w-0 text-zinc-200">${esc(sessionName(session))}</span><span class="shrink-0 font-mono text-[11px] text-zinc-500">${esc(session.agent_cli)} · ${esc(session.state)}</span></button>`;
       const activeRows = repo.sessions || [];
       const archived = repo.archived_sessions || [];
       document.getElementById("repo-info-sessions").innerHTML = activeRows.length
@@ -3642,11 +3700,19 @@
       if (!path) return repo;
       return (repo.children || []).find((item) => item.path === path) || null;
     }
-    async function openRepoInfo(slug, path) {
+    async function openRepoInfo(slug, path, options = {}) {
       const repo = state.repos.find((item) => item.slug === slug);
       if (!repo) return;
       const node = repoNode(repo, path || "");
       if (!node) return;
+      const alreadyOpen = repoInfoVisible();
+      if (!alreadyOpen) {
+        repoInfoReturn = {
+          path: location.pathname,
+          sessionId: state.activeId || parseRoute()?.sessionId || "",
+        };
+        repoInfoPushed = false;
+      }
       const request = ++repoInfoRequest;
       const where = path ? `${repo.slug} / ${path}` : repo.slug;
       document.getElementById("repo-info-title").textContent = where;
@@ -3662,8 +3728,11 @@
       filesButton.dataset.path = path || "";
       paintRepoFilesLabel(repo.slug);
       syncButton.disabled = repo.clone_status !== "ready" || syncing.has(treeKey(repo.slug, path || ""));
+      const githubHref = `https://github.com/${repo.slug.split("/").map((part) => encodeURIComponent(part)).join("/")}`;
       const github = document.getElementById("repo-github");
-      github.href = `https://github.com/${repo.slug.split("/").map((part) => encodeURIComponent(part)).join("/")}`;
+      const githubCompact = document.getElementById("repo-github-compact");
+      if (github) github.href = githubHref;
+      if (githubCompact) githubCompact.href = githubHref;
       const base = [
         fact("Path", path ? `${String(repo.local_path).replace(/\/$/, "")}/${path}` : repo.local_path),
         fact("Clone", repo.clone_status),
@@ -3676,7 +3745,13 @@
       const facts = document.getElementById("repo-info-facts");
       facts.innerHTML = repo.clone_status === "ready" ? `${base.join("")}${fact("Git", "Checking…")}` : base.join("");
       paintRepoSessions(node);
-      document.getElementById("repo-info-modal").classList.remove("hidden");
+      showRepoInfoPage();
+      if (options.route !== false) {
+        const before = location.pathname;
+        writeRoute(repo.slug, "", alreadyOpen);
+        if (!alreadyOpen && location.pathname !== before) repoInfoPushed = true;
+      }
+      if (!alreadyOpen) document.getElementById("repo-info-close")?.focus();
       if (repo.clone_status !== "ready") return;
       try {
         const encoded = repo.slug.split("/").map((part) => encodeURIComponent(part)).join("/");
@@ -3696,6 +3771,9 @@
         facts.innerHTML = [...base, fact("Git", err.message)].join("");
       }
     }
+    document.getElementById("repo-info-close").addEventListener("click", () => {
+      closeRepoInfo().catch((err) => toast(err.message, { sticky: true }));
+    });
     document.getElementById("repo-badge").addEventListener("click", () => {
       const badge = document.getElementById("repo-badge");
       if (badge.dataset.slug) openRepoInfo(badge.dataset.slug, badge.dataset.path || "");
@@ -3709,6 +3787,15 @@
       const button = document.getElementById("repo-files");
       if (!button.dataset.slug) return;
       openFilesModal(button.dataset.slug, button.dataset.path || "");
+    });
+    document.getElementById("repo-info-sessions").addEventListener("click", async (event) => {
+      const button = event.target.closest("[data-session]");
+      if (!button) return;
+      try {
+        await selectSession(button.dataset.session);
+      } catch (err) {
+        toast(err.message, { sticky: true });
+      }
     });
     document.getElementById("repo-sync").addEventListener("click", async () => {
       const button = document.getElementById("repo-sync");
@@ -3729,10 +3816,9 @@
         const name = workdir ? `${slug} / ${workdir}` : slug;
         toast(result.stashed ? `Stashed local changes and pulled ${result.branch} for ${name}.` : `Pulled ${result.branch} for ${name}.`);
         await refresh();
-        const modal = document.getElementById("repo-info-modal");
         const current = document.getElementById("repo-sync");
-        if (!modal.classList.contains("hidden") && current.dataset.slug === slug && (current.dataset.path || "") === (workdir || "")) {
-          await openRepoInfo(slug, workdir || "");
+        if (repoInfoVisible() && current.dataset.slug === slug && (current.dataset.path || "") === (workdir || "")) {
+          await openRepoInfo(slug, workdir || "", { route: false });
         }
       } catch (err) {
         toast(err.message, { sticky: true });
@@ -3740,14 +3826,13 @@
         syncing.delete(key);
         renderSidebar();
         const button = document.getElementById("repo-sync");
-        if (button.dataset.slug === slug && (button.dataset.path || "") === (workdir || "") && !document.getElementById("repo-info-modal").classList.contains("hidden")) {
+        if (button.dataset.slug === slug && (button.dataset.path || "") === (workdir || "") && repoInfoVisible()) {
           button.disabled = false;
         }
       }
     }
     function paintOpenLists() {
-      const info = document.getElementById("repo-info-modal");
-      if (info && !info.classList.contains("hidden")) {
+      if (repoInfoVisible()) {
         const slug = document.getElementById("repo-sync")?.dataset.slug || "";
         const path = document.getElementById("repo-sync")?.dataset.path || "";
         const repo = state.repos.find((item) => item.slug === slug);

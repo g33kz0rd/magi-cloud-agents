@@ -323,4 +323,8 @@ test("the page serves the html view toggle from both copies", () => {
   assert.match(web, /html-queue/);
   assert.match(web, /function runQueue/);
   assert.match(web, /200×64/);
+  assert.match(web, /id="repo-info-page"/);
+  assert.match(web, /id="repo-info-close"/);
+  assert.match(web, /id="session-pane"/);
+  assert.doesNotMatch(web, /id="repo-info-modal"/);
 });
