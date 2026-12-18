@@ -304,8 +304,6 @@
       .session-more,
       #session-menu { min-width: 2.25rem; min-height: 2.25rem; }
       #ai-modal > *,
-      #archive-modal > *,
-      #files-modal > *,
       #session-modal > *,
       #cancel-session-modal > * {
         max-height: calc(100dvh - 1.5rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
@@ -374,11 +372,27 @@
     #archive-search::-webkit-search-decoration,
     #files-search::-webkit-search-cancel-button,
     #files-search::-webkit-search-decoration { display: none; }
-    #archive-list,
-    #files-list {
-      max-height: min(32rem, calc(100dvh - 16rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
-      overflow-y: auto;
-      overscroll-behavior: contain;
+    .repo-tab {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.375rem;
+      flex-shrink: 0;
+      padding: 0.375rem 0.7rem;
+      border-radius: 0.5rem;
+      border: 1px solid transparent;
+      background: transparent;
+      color: #a1a1aa;
+      font-size: 0.75rem;
+      line-height: 1.2;
+    }
+    .repo-tab:hover { color: #fafafa; background: #18181c; }
+    .repo-tab[aria-selected="true"] {
+      color: #fafafa;
+      background: #222228;
+      border-color: #3f3f46;
+    }
+    @media (max-width: 767px) {
+      .repo-tab { min-height: 2.25rem; }
     }
     .file-thumb {
       width: 3.5rem;
@@ -618,20 +632,49 @@
             <dl id="repo-info-facts" class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 text-sm"></dl>
             <div>
               <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
-                <h3 class="text-[11px] uppercase tracking-wide text-zinc-500">Sessions</h3>
-                <div class="flex flex-wrap items-center gap-1.5">
-                  <button id="repo-files" type="button" class="inline-flex items-center gap-1.5 shrink-0 px-2.5 py-1.5 rounded-lg bg-surface-800 border border-surface-700 text-xs text-zinc-200 hover:text-white hover:border-zinc-500">
+                <div id="repo-info-tabs" role="tablist" aria-label="Repository lists" class="flex flex-wrap items-center gap-1">
+                  <button id="repo-tab-sessions" type="button" role="tab" aria-selected="true" aria-controls="repo-panel-sessions" class="repo-tab">
+                    <span id="repo-sessions-label">Sessions</span>
+                  </button>
+                  <button id="repo-files" type="button" role="tab" aria-selected="false" aria-controls="repo-panel-files" class="repo-tab">
                     <svg viewBox="0 0 24 24" class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 3H7a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5"/></svg>
                     <span id="repo-files-label">Files</span>
                   </button>
-                  <button id="repo-archives" type="button" class="inline-flex items-center gap-1.5 shrink-0 px-2.5 py-1.5 rounded-lg bg-surface-800 border border-surface-700 text-xs text-zinc-200 hover:text-white hover:border-zinc-500">
+                  <button id="repo-archives" type="button" role="tab" aria-selected="false" aria-controls="repo-panel-archives" class="repo-tab">
                     <svg viewBox="0 0 24 24" class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 7h18M5 7v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V7M9 11h6"/></svg>
                     <span id="repo-archives-label">Archived sessions</span>
                   </button>
-                  <a id="repo-github-compact" href="https://github.com" target="_blank" rel="noopener noreferrer" class="md:hidden inline-flex items-center px-2.5 py-1.5 text-xs rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white">Open on GitHub</a>
                 </div>
+                <a id="repo-github-compact" href="https://github.com" target="_blank" rel="noopener noreferrer" class="md:hidden inline-flex items-center px-2.5 py-1.5 text-xs rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white">Open on GitHub</a>
               </div>
-              <div id="repo-info-sessions" class="space-y-2"></div>
+              <div id="repo-panel-sessions" role="tabpanel" aria-labelledby="repo-tab-sessions">
+                <div id="repo-info-sessions" class="space-y-2"></div>
+              </div>
+              <div id="repo-panel-files" role="tabpanel" aria-labelledby="repo-files" class="hidden space-y-3" data-total="0">
+                <div class="relative">
+                  <svg viewBox="0 0 24 24" class="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-zinc-500 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+                  <input id="files-search" type="text" role="searchbox" placeholder="Search attached files" autocomplete="off" spellcheck="false" aria-label="Search attached files" aria-controls="files-list" class="w-full bg-surface-950 border border-surface-700 rounded-lg pl-8 pr-7 py-1.5 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-emerald-500" />
+                  <button id="files-search-clear" type="button" class="hidden absolute right-1 top-1/2 -translate-y-1/2 p-1 text-zinc-500 hover:text-white" aria-label="Clear search">✕</button>
+                </div>
+                <div class="flex flex-wrap items-center gap-2 text-xs">
+                  <label class="inline-flex items-center gap-1.5 text-zinc-300">
+                    <input id="files-select-all" type="checkbox" />
+                    Select all
+                  </label>
+                  <span id="files-selected-count" class="text-zinc-500"></span>
+                  <button id="files-delete-selected" type="button" class="ml-auto px-2.5 py-1.5 rounded-lg bg-surface-800 border border-surface-700 text-zinc-200 hover:text-white disabled:opacity-40" disabled>Delete selected</button>
+                  <button id="files-delete-all" type="button" class="px-2.5 py-1.5 rounded-lg bg-red-600/90 text-white hover:bg-red-500 disabled:opacity-40" disabled>Delete all</button>
+                </div>
+                <div id="files-list" class="space-y-2 text-xs"></div>
+              </div>
+              <div id="repo-panel-archives" role="tabpanel" aria-labelledby="repo-archives" class="hidden space-y-3">
+                <div class="relative">
+                  <svg viewBox="0 0 24 24" class="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-zinc-500 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+                  <input id="archive-search" type="text" role="searchbox" placeholder="Search archived sessions" autocomplete="off" spellcheck="false" aria-label="Search archived sessions" aria-controls="archive-list" class="w-full bg-surface-950 border border-surface-700 rounded-lg pl-8 pr-7 py-1.5 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-emerald-500" />
+                  <button id="archive-search-clear" type="button" class="hidden absolute right-1 top-1/2 -translate-y-1/2 p-1 text-zinc-500 hover:text-white" aria-label="Clear search">✕</button>
+                </div>
+                <div id="archive-list" class="space-y-2 text-xs"></div>
+              </div>
             </div>
           </div>
         </div>
@@ -685,39 +728,6 @@
       </div>
       <div class="flex justify-end gap-2"><button type="button" data-close class="px-3 py-1.5 text-xs rounded-lg bg-surface-800">Cancel</button><button class="px-4 py-1.5 text-xs rounded-lg bg-emerald-600 text-white" type="submit">Save</button></div>
     </form>
-  </div>
-
-  <div id="archive-modal" class="hidden fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
-    <div class="bg-surface-900 border border-surface-700 rounded-xl max-w-lg w-full p-6 space-y-3 max-h-[90vh] flex flex-col overflow-hidden">
-      <div class="flex justify-between items-start gap-3 shrink-0"><h3 id="archive-title" class="text-white font-semibold min-w-0">Archived sessions</h3><button type="button" data-close class="text-zinc-400 shrink-0" aria-label="Close">✕</button></div>
-      <div class="relative shrink-0">
-        <svg viewBox="0 0 24 24" class="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-zinc-500 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-        <input id="archive-search" type="text" role="searchbox" placeholder="Search archived sessions" autocomplete="off" spellcheck="false" aria-label="Search archived sessions" aria-controls="archive-list" class="w-full bg-surface-950 border border-surface-700 rounded-lg pl-8 pr-7 py-1.5 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-emerald-500" />
-        <button id="archive-search-clear" type="button" class="hidden absolute right-1 top-1/2 -translate-y-1/2 p-1 text-zinc-500 hover:text-white" aria-label="Clear search">✕</button>
-      </div>
-      <div id="archive-list" class="space-y-2 text-xs"></div>
-    </div>
-  </div>
-
-  <div id="files-modal" class="hidden fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
-    <div class="bg-surface-900 border border-surface-700 rounded-xl max-w-xl w-full p-6 space-y-3 max-h-[90vh] flex flex-col overflow-hidden">
-      <div class="flex justify-between items-start gap-3 shrink-0"><h3 id="files-title" class="text-white font-semibold min-w-0">Attached files</h3><button type="button" data-close class="text-zinc-400 shrink-0" aria-label="Close">✕</button></div>
-      <div class="relative shrink-0">
-        <svg viewBox="0 0 24 24" class="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-zinc-500 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-        <input id="files-search" type="text" role="searchbox" placeholder="Search attached files" autocomplete="off" spellcheck="false" aria-label="Search attached files" aria-controls="files-list" class="w-full bg-surface-950 border border-surface-700 rounded-lg pl-8 pr-7 py-1.5 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-emerald-500" />
-        <button id="files-search-clear" type="button" class="hidden absolute right-1 top-1/2 -translate-y-1/2 p-1 text-zinc-500 hover:text-white" aria-label="Clear search">✕</button>
-      </div>
-      <div class="flex flex-wrap items-center gap-2 shrink-0 text-xs">
-        <label class="inline-flex items-center gap-1.5 text-zinc-300">
-          <input id="files-select-all" type="checkbox" />
-          Select all
-        </label>
-        <span id="files-selected-count" class="text-zinc-500"></span>
-        <button id="files-delete-selected" type="button" class="ml-auto px-2.5 py-1.5 rounded-lg bg-surface-800 border border-surface-700 text-zinc-200 hover:text-white disabled:opacity-40" disabled>Delete selected</button>
-        <button id="files-delete-all" type="button" class="px-2.5 py-1.5 rounded-lg bg-red-600/90 text-white hover:bg-red-500 disabled:opacity-40" disabled>Delete all</button>
-      </div>
-      <div id="files-list" class="space-y-2 text-xs"></div>
-    </div>
   </div>
 
   <div id="session-modal" class="hidden fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
@@ -963,8 +973,6 @@
       fitTerminalSoon();
     }
     async function closeRepoInfo() {
-      hideModal("archive-modal");
-      hideModal("files-modal");
       hideRepoInfoPage();
       if (repoInfoPushed) {
         repoInfoPushed = false;
@@ -1061,8 +1069,6 @@
         if (options.history) {
           detachView();
           hideRepoInfoPage();
-          hideModal("archive-modal");
-          hideModal("files-modal");
           renderSidebar();
           renderHeader();
           writeRoute("", "", true);
@@ -1076,8 +1082,6 @@
         const found = findSessionRecord(route.sessionId);
         if (found && !found.archived) {
           hideRepoInfoPage();
-          hideModal("archive-modal");
-          hideModal("files-modal");
           revealTree(found.slug, found.workdir);
           if (state.activeId !== found.session.session_id || !active()) {
             await selectSession(found.session.session_id, { route: false });
@@ -1090,14 +1094,12 @@
           return;
         }
         if (found?.archived) {
-          hideRepoInfoPage();
-          hideModal("files-modal");
           detachView();
           revealTree(found.slug, found.workdir);
           renderSidebar();
           renderHeader();
           writeRoute(found.slug, found.session.session_id, true);
-          openArchiveModal(found.slug, found.workdir);
+          await openRepoInfo(found.slug, found.workdir, { route: false, tab: "archives" });
           toast("That session is archived. Unarchive it to open it, or reopen it if another agent is working on this repo.");
           return;
         }
@@ -1107,8 +1109,6 @@
         toast(`Repository not found: ${route.slug}`, { sticky: true });
         return;
       }
-      hideModal("archive-modal");
-      hideModal("files-modal");
       revealTree(route.slug, "");
       renderSidebar();
       writeRoute(route.slug, "", true);
@@ -1237,11 +1237,11 @@
       renameCancel = false;
     }
     function paintRenameSurfaces() {
-      const modal = document.getElementById("archive-modal");
-      if (!modal || modal.classList.contains("hidden") || !modal.dataset.slug) return;
+      const panel = document.getElementById("repo-panel-archives");
+      if (!repoInfoVisible() || repoInfoTab !== "archives" || !panel?.dataset.slug) return;
       renameRedraw = true;
       try {
-        openArchiveModal(modal.dataset.slug, modal.dataset.path || "");
+        paintRepoArchives(panel.dataset.slug, panel.dataset.path || "");
       } finally {
         renameRedraw = false;
         restoreRename();
@@ -3213,15 +3213,15 @@
     });
     document.getElementById("archive-search").addEventListener("input", () => {
       paintArchiveSearchClear();
-      const modal = document.getElementById("archive-modal");
-      if (modal.dataset.slug) openArchiveModal(modal.dataset.slug, modal.dataset.path || "");
+      const panel = document.getElementById("repo-panel-archives");
+      if (panel.dataset.slug) paintRepoArchives(panel.dataset.slug, panel.dataset.path || "");
     });
     document.getElementById("archive-search-clear").addEventListener("click", () => {
       const search = document.getElementById("archive-search");
       search.value = "";
       paintArchiveSearchClear();
-      const modal = document.getElementById("archive-modal");
-      if (modal.dataset.slug) openArchiveModal(modal.dataset.slug, modal.dataset.path || "");
+      const panel = document.getElementById("repo-panel-archives");
+      if (panel.dataset.slug) paintRepoArchives(panel.dataset.slug, panel.dataset.path || "");
       search.focus();
     });
     document.getElementById("rename-session").addEventListener("click", () => {
@@ -3294,9 +3294,9 @@
       const start = event.target.closest("[data-start-repo]");
       if (start) { setNav(false); openSessionModal(start.dataset.startRepo, start.dataset.startPath || ""); return; }
       const files = event.target.closest("[data-files]");
-      if (files) { setNav(false); openFilesModal(files.dataset.files, files.dataset.filesPath || ""); return; }
+      if (files) { setNav(false); openFilesModal(files.dataset.files, files.dataset.filesPath || "").catch((err) => toast(err.message, { sticky: true })); return; }
       const archives = event.target.closest("[data-archives]");
-      if (archives) { setNav(false); openArchiveModal(archives.dataset.archives, archives.dataset.archivePath || ""); return; }
+      if (archives) { setNav(false); openArchiveModal(archives.dataset.archives, archives.dataset.archivePath || "").catch((err) => toast(err.message, { sticky: true })); return; }
       const info = event.target.closest("[data-repo-info]");
       if (info) { setNav(false); openRepoInfo(info.dataset.repoInfo, info.dataset.repoPath || ""); return; }
       const button = event.target.closest("[data-session]");
@@ -3488,31 +3488,27 @@
         requestCloseSession();
         return true;
       }
-      if (layerOpen("files-modal")) {
-        const search = document.getElementById("files-search");
-        if (event.target === search && search.value) {
-          search.value = "";
-          paintFilesSearchClear();
-          const modal = document.getElementById("files-modal");
-          if (modal.dataset.slug) openFilesModal(modal.dataset.slug, modal.dataset.path || "");
-          return true;
-        }
-        hideModal("files-modal");
-        return true;
-      }
-      if (layerOpen("archive-modal")) {
-        const search = document.getElementById("archive-search");
-        if (event.target === search && search.value) {
-          search.value = "";
-          paintArchiveSearchClear();
-          const modal = document.getElementById("archive-modal");
-          if (modal.dataset.slug) openArchiveModal(modal.dataset.slug, modal.dataset.path || "");
-          return true;
-        }
-        hideModal("archive-modal");
-        return true;
-      }
       if (repoInfoVisible()) {
+        if (repoInfoTab === "files") {
+          const search = document.getElementById("files-search");
+          if (event.target === search && search.value) {
+            search.value = "";
+            paintFilesSearchClear();
+            const panel = document.getElementById("repo-panel-files");
+            if (panel.dataset.slug) loadRepoFiles(panel.dataset.slug, panel.dataset.path || "");
+            return true;
+          }
+        }
+        if (repoInfoTab === "archives") {
+          const search = document.getElementById("archive-search");
+          if (event.target === search && search.value) {
+            search.value = "";
+            paintArchiveSearchClear();
+            const panel = document.getElementById("repo-panel-archives");
+            if (panel.dataset.slug) paintRepoArchives(panel.dataset.slug, panel.dataset.path || "");
+            return true;
+          }
+        }
         closeRepoInfo().catch((err) => toast(err.message, { sticky: true }));
         return true;
       }
@@ -3760,6 +3756,7 @@
       else document.getElementById("session-repo").focus();
     }
     let repoInfoRequest = 0;
+    let repoInfoTab = "sessions";
     function fact(label, value) {
       return `<div class="rounded-lg border border-surface-800 bg-surface-900 px-3 py-2.5"><dt class="text-[11px] uppercase tracking-wide text-zinc-500">${esc(label)}</dt><dd class="mt-1 text-zinc-200 font-mono text-xs break-all">${esc(value || "—")}</dd></div>`;
     }
@@ -3782,8 +3779,38 @@
       document.getElementById("repo-info-sessions").innerHTML = activeRows.length
         ? activeRows.map(line).join("")
         : `<p class="text-zinc-500">No sessions for this repo.</p>`;
+      const sessionsLabel = document.getElementById("repo-sessions-label");
+      if (sessionsLabel) sessionsLabel.textContent = activeRows.length ? `Sessions (${activeRows.length})` : "Sessions";
       const label = document.getElementById("repo-archives-label");
       if (label) label.textContent = archived.length ? `Archived sessions (${archived.length})` : "Archived sessions";
+    }
+    function setRepoInfoTab(tab) {
+      repoInfoTab = tab === "files" || tab === "archives" ? tab : "sessions";
+      const tabs = [
+        ["sessions", "repo-tab-sessions", "repo-panel-sessions"],
+        ["files", "repo-files", "repo-panel-files"],
+        ["archives", "repo-archives", "repo-panel-archives"],
+      ];
+      for (const [name, tabId, panelId] of tabs) {
+        const selected = name === repoInfoTab;
+        const button = document.getElementById(tabId);
+        const panel = document.getElementById(panelId);
+        if (button) {
+          button.setAttribute("aria-selected", selected ? "true" : "false");
+          button.tabIndex = selected ? 0 : -1;
+        }
+        panel?.classList.toggle("hidden", !selected);
+      }
+    }
+    function repoInfoTarget() {
+      return {
+        slug: document.getElementById("repo-sync")?.dataset.slug || "",
+        path: document.getElementById("repo-sync")?.dataset.path || "",
+      };
+    }
+    function sameRepoInfo(slug, path) {
+      const current = repoInfoTarget();
+      return repoInfoVisible() && current.slug === slug && current.path === (path || "");
     }
     function repoNode(repo, path) {
       if (!path) return repo;
@@ -3795,6 +3822,8 @@
       const node = repoNode(repo, path || "");
       if (!node) return;
       const alreadyOpen = repoInfoVisible();
+      const sameTarget = sameRepoInfo(repo.slug, path || "");
+      const nextTab = options.tab || (sameTarget ? repoInfoTab : "sessions");
       if (!alreadyOpen) {
         repoInfoReturn = {
           path: location.pathname,
@@ -3834,7 +3863,16 @@
       const facts = document.getElementById("repo-info-facts");
       facts.innerHTML = repo.clone_status === "ready" ? `${base.join("")}${fact("Git", "Checking…")}` : base.join("");
       paintRepoSessions(node);
+      if (!sameTarget) {
+        document.getElementById("files-search").value = "";
+        document.getElementById("archive-search").value = "";
+        paintFilesSearchClear();
+        paintArchiveSearchClear();
+      }
       showRepoInfoPage();
+      setRepoInfoTab(nextTab);
+      if (nextTab === "files") void loadRepoFiles(repo.slug, path || "");
+      else if (nextTab === "archives") paintRepoArchives(repo.slug, path || "");
       if (options.route !== false) {
         const before = location.pathname;
         writeRoute(repo.slug, "", alreadyOpen);
@@ -3867,15 +3905,44 @@
       const badge = document.getElementById("repo-badge");
       if (badge.dataset.slug) openRepoInfo(badge.dataset.slug, badge.dataset.path || "");
     });
+    document.getElementById("repo-tab-sessions").addEventListener("click", () => {
+      setRepoInfoTab("sessions");
+    });
     document.getElementById("repo-archives").addEventListener("click", () => {
       const button = document.getElementById("repo-archives");
       if (!button.dataset.slug) return;
-      openArchiveModal(button.dataset.slug, button.dataset.path || "");
+      setRepoInfoTab("archives");
+      paintRepoArchives(button.dataset.slug, button.dataset.path || "");
     });
     document.getElementById("repo-files").addEventListener("click", () => {
       const button = document.getElementById("repo-files");
       if (!button.dataset.slug) return;
-      openFilesModal(button.dataset.slug, button.dataset.path || "");
+      setRepoInfoTab("files");
+      loadRepoFiles(button.dataset.slug, button.dataset.path || "").catch((err) => toast(err.message, { sticky: true }));
+    });
+    document.getElementById("repo-info-tabs").addEventListener("keydown", (event) => {
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight" && event.key !== "Home" && event.key !== "End") return;
+      const order = ["sessions", "files", "archives"];
+      const index = order.indexOf(repoInfoTab);
+      let next = index;
+      if (event.key === "ArrowLeft") next = (index + order.length - 1) % order.length;
+      if (event.key === "ArrowRight") next = (index + 1) % order.length;
+      if (event.key === "Home") next = 0;
+      if (event.key === "End") next = order.length - 1;
+      event.preventDefault();
+      const tab = order[next];
+      const target = repoInfoTarget();
+      if (!target.slug) return;
+      if (tab === "files") {
+        setRepoInfoTab("files");
+        loadRepoFiles(target.slug, target.path).catch((err) => toast(err.message, { sticky: true }));
+      } else if (tab === "archives") {
+        setRepoInfoTab("archives");
+        paintRepoArchives(target.slug, target.path);
+      } else {
+        setRepoInfoTab("sessions");
+      }
+      document.getElementById(tab === "sessions" ? "repo-tab-sessions" : tab === "files" ? "repo-files" : "repo-archives")?.focus();
     });
     document.getElementById("repo-info-sessions").addEventListener("click", async (event) => {
       const button = event.target.closest("[data-session]");
@@ -3927,6 +3994,7 @@
         const repo = state.repos.find((item) => item.slug === slug);
         const node = repo ? repoNode(repo, path) : null;
         if (node) paintRepoSessions(node);
+        if (repoInfoTab === "archives" && slug) paintRepoArchives(slug, path);
       }
       paintRenameSurfaces();
     }
@@ -3992,7 +4060,7 @@
           const res = await fetch(url, { credentials: "same-origin" });
           if (!res.ok) return;
           const text = (await res.text()).replace(/\s+/g, " ").trim().slice(0, 180);
-          if (document.getElementById("files-modal")?.dataset.slug !== slug) return;
+          if (document.getElementById("repo-panel-files")?.dataset.slug !== slug) return;
           if (!node.isConnected) return;
           node.textContent = text || node.textContent;
         } catch {
@@ -4034,31 +4102,28 @@
       all.disabled = visibleCount === 0;
       count.textContent = selected.length ? `${selected.length} selected` : "";
       remove.disabled = selected.length === 0;
-      wipe.disabled = Number(document.getElementById("files-modal").dataset.total || "0") === 0;
+      wipe.disabled = Number(document.getElementById("repo-panel-files").dataset.total || "0") === 0;
     }
-    async function openFilesModal(slug, path) {
-      const modal = document.getElementById("files-modal");
+    async function loadRepoFiles(slug, path) {
+      const panel = document.getElementById("repo-panel-files");
       const nextPath = path || "";
-      const same = !modal.classList.contains("hidden") && modal.dataset.slug === slug && (modal.dataset.path || "") === nextPath;
+      const same = repoInfoVisible() && repoInfoTab === "files" && panel.dataset.slug === slug && (panel.dataset.path || "") === nextPath;
       const search = document.getElementById("files-search");
       const list = document.getElementById("files-list");
-      const previousQuery = modal.dataset.query || "";
+      const previousQuery = panel.dataset.query || "";
       if (!same) search.value = "";
       const query = search.value.trim();
-      const keepScroll = same && query === previousQuery ? list.scrollTop : 0;
       const keepSelected = same ? new Set(selectedFileRows().map((file) => fileRowKey(file))) : new Set();
       paintFilesSearchClear();
-      modal.dataset.slug = slug;
-      modal.dataset.path = nextPath;
-      modal.dataset.query = query;
-      document.getElementById("files-title").textContent = nextPath ? `Files · ${slug} / ${nextPath}` : `Files · ${slug}`;
-      modal.classList.remove("hidden");
+      panel.dataset.slug = slug;
+      panel.dataset.path = nextPath;
+      panel.dataset.query = query;
       if (!same) list.innerHTML = `<p class="text-zinc-500">Loading attached files…</p>`;
       try {
         const data = await api(`/api/repos/${repoApiPath(slug)}/files`);
-        if (modal.dataset.slug !== slug) return;
+        if (panel.dataset.slug !== slug) return;
         const all = data.files || [];
-        modal.dataset.total = String(all.length);
+        panel.dataset.total = String(all.length);
         const rows = query
           ? all.filter((file) => textMatches(query, [file.path, file.session_id, file.title, file.saved_at]))
           : all;
@@ -4078,35 +4143,43 @@
         }).join("") : `<p class="text-zinc-500">${query ? "No attached files match." : "No attached files for this repo."}</p>`;
         paintFilesActions(rows.length);
         paintRepoFilesLabel(slug);
-        list.scrollTop = keepScroll;
         paintFileTextThumbs(slug);
       } catch (err) {
         list.innerHTML = `<p class="text-red-300">${esc(err.message)}</p>`;
-        modal.dataset.total = "0";
+        panel.dataset.total = "0";
         paintFilesActions(0);
       }
     }
+    async function openFilesModal(slug, path) {
+      const nextPath = path || "";
+      if (sameRepoInfo(slug, nextPath)) {
+        setRepoInfoTab("files");
+        await loadRepoFiles(slug, nextPath);
+        return;
+      }
+      await openRepoInfo(slug, nextPath, { tab: "files" });
+    }
     async function deleteRepoFiles(payload, confirmText) {
-      const modal = document.getElementById("files-modal");
-      const slug = modal.dataset.slug;
+      const panel = document.getElementById("repo-panel-files");
+      const slug = panel.dataset.slug;
       if (!slug) return;
       if (!window.confirm(confirmText)) return;
       try {
         const result = await api(`/api/repos/${repoApiPath(slug)}/files`, { method: "POST", body: payload });
         toast(result.removed === 1 ? "Deleted 1 file." : `Deleted ${result.removed} files.`);
-        await openFilesModal(slug, modal.dataset.path || "");
+        await loadRepoFiles(slug, panel.dataset.path || "");
       } catch (err) {
         toast(err.message, { sticky: true });
       }
     }
     document.getElementById("files-search").addEventListener("input", () => {
-      const modal = document.getElementById("files-modal");
-      if (modal.dataset.slug) openFilesModal(modal.dataset.slug, modal.dataset.path || "");
+      const panel = document.getElementById("repo-panel-files");
+      if (panel.dataset.slug) loadRepoFiles(panel.dataset.slug, panel.dataset.path || "");
     });
     document.getElementById("files-search-clear").addEventListener("click", () => {
       document.getElementById("files-search").value = "";
-      const modal = document.getElementById("files-modal");
-      if (modal.dataset.slug) openFilesModal(modal.dataset.slug, modal.dataset.path || "");
+      const panel = document.getElementById("repo-panel-files");
+      if (panel.dataset.slug) loadRepoFiles(panel.dataset.slug, panel.dataset.path || "");
     });
     document.getElementById("files-select-all").addEventListener("change", (event) => {
       const on = event.target.checked;
@@ -4131,27 +4204,24 @@
       deleteRepoFiles({ files }, files.length === 1 ? "Delete this attached file?" : `Delete ${files.length} attached files?`);
     });
     document.getElementById("files-delete-all").addEventListener("click", () => {
-      const total = Number(document.getElementById("files-modal").dataset.total || "0");
+      const total = Number(document.getElementById("repo-panel-files").dataset.total || "0");
       if (!total) return;
       deleteRepoFiles({ all: true }, total === 1 ? "Delete the attached file for this repository?" : `Delete all ${total} attached files for this repository?`);
     });
-    function openArchiveModal(slug, path) {
-      const modal = document.getElementById("archive-modal");
+    function paintRepoArchives(slug, path) {
+      const panel = document.getElementById("repo-panel-archives");
       const nextPath = path || "";
-      const same = !modal.classList.contains("hidden") && modal.dataset.slug === slug && (modal.dataset.path || "") === nextPath;
+      const same = repoInfoVisible() && repoInfoTab === "archives" && panel.dataset.slug === slug && (panel.dataset.path || "") === nextPath;
       const search = document.getElementById("archive-search");
       const list = document.getElementById("archive-list");
-      const previousQuery = modal.dataset.query || "";
       if (!same) search.value = "";
       const query = search.value.trim();
-      const keepScroll = same && query === previousQuery ? list.scrollTop : 0;
       paintArchiveSearchClear();
-      modal.dataset.slug = slug;
-      modal.dataset.path = nextPath;
-      modal.dataset.query = query;
+      panel.dataset.slug = slug;
+      panel.dataset.path = nextPath;
+      panel.dataset.query = query;
       const repo = state.repos.find((item) => item.slug === slug);
       const node = nextPath ? (repo?.children || []).find((item) => item.path === nextPath) : repo;
-      document.getElementById("archive-title").textContent = nextPath ? `Archived · ${slug} / ${nextPath}` : `Archived · ${slug}`;
       const all = node?.archived_sessions || [];
       const rows = query
         ? all.filter((session) => textMatches(query, [sessionName(session), session.branch, session.agent_cli, session.state, session.model, session.updated_at]))
@@ -4169,10 +4239,17 @@
         <button data-reopen="${esc(session.session_id)}" class="px-2 py-1 rounded bg-emerald-600 text-white" type="button">Reopen</button>
       </div>`;
       }).join("") : `<p class="text-zinc-500">${query ? "No archived sessions match." : "No archived sessions for this repo."}</p>`;
-      modal.classList.remove("hidden");
       const target = !same && focus ? list.querySelector(`[data-archive-row="${CSS.escape(focus)}"]`) : null;
-      if (target) list.scrollTop += target.getBoundingClientRect().top - list.getBoundingClientRect().top;
-      else list.scrollTop = keepScroll;
+      if (target) target.scrollIntoView({ block: "nearest" });
+    }
+    async function openArchiveModal(slug, path) {
+      const nextPath = path || "";
+      if (sameRepoInfo(slug, nextPath)) {
+        setRepoInfoTab("archives");
+        paintRepoArchives(slug, nextPath);
+        return;
+      }
+      await openRepoInfo(slug, nextPath, { tab: "archives" });
     }
     let restoringArchive = "";
     async function restoreArchivedSession(id) {
@@ -4180,7 +4257,6 @@
       restoringArchive = id;
       try {
         await api(`/api/sessions/${encodeURIComponent(id)}/unarchive`, { method: "POST", body: {} });
-        hideModal("archive-modal");
         closeRowMenu();
         setNav(false);
         toast("Session unarchived.");
@@ -4222,7 +4298,6 @@
         const result = await api(`/api/sessions/${encodeURIComponent(button.dataset.reopen)}/resume`, { method: "POST", body: {} });
         state.activeId = button.dataset.reopen;
         localStorage.setItem("ca-session", state.activeId);
-        document.getElementById("archive-modal").classList.add("hidden");
         if (result.suspended?.length) toast(`Suspended ${result.suspended.join(", ")} so this session could reopen.`);
         await selectSession(state.activeId);
       } catch (err) {

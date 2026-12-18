@@ -328,6 +328,15 @@ test("the page serves the html view toggle from both copies", () => {
   assert.match(web, /id="session-pane"/);
   const repoBody = web.match(/id="repo-info-body"[\s\S]*?id="repo-info-sessions"/)?.[0] || "";
   assert.match(repoBody, /class="w-full space-y-6"/);
+  assert.match(repoBody, /id="repo-info-tabs"/);
+  assert.match(repoBody, /id="repo-tab-sessions"/);
+  assert.match(repoBody, /id="repo-files"/);
+  assert.match(repoBody, /id="repo-archives"/);
+  assert.match(repoBody, /role="tablist"/);
   assert.doesNotMatch(repoBody, /max-w-5xl/);
   assert.doesNotMatch(web, /id="repo-info-modal"/);
+  assert.doesNotMatch(web, /id="files-modal"/);
+  assert.doesNotMatch(web, /id="archive-modal"/);
+  assert.match(web, /id="repo-panel-files"/);
+  assert.match(web, /id="repo-panel-archives"/);
 });
