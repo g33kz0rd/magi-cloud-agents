@@ -13,7 +13,8 @@ const MAX_STRING = 8_000;
 export type PageInline = { text: string; bold?: boolean; italic?: boolean; href?: string };
 export type PageButton = { label: string; cmd: string; col: number; row: number };
 export type PageBlock =
-  | { kind: "title" | "paragraph" | "user" | "note"; inlines: PageInline[] }
+  | { kind: "title" | "paragraph" | "user" | "note" | "subhead"; inlines: PageInline[] }
+  | { kind: "list"; ordered: boolean; items: PageInline[][] }
   | { kind: "code"; text: string }
   | { kind: "actions"; items: PageButton[] }
   | { kind: "input"; label: string; value: string; placeholder: string; col: number; row: number; multiline: boolean };
@@ -80,10 +81,21 @@ function cleanInlines(value: unknown): PageInline[] {
 function cleanBlock(value: unknown): PageBlock | null {
   if (!value || typeof value !== "object") return null;
   const raw = value as { kind?: unknown; inlines?: unknown; text?: unknown; items?: unknown; label?: unknown; value?: unknown; placeholder?: unknown; col?: unknown; row?: unknown; multiline?: unknown };
-  if (raw.kind === "title" || raw.kind === "paragraph" || raw.kind === "user" || raw.kind === "note") {
+  if (raw.kind === "title" || raw.kind === "paragraph" || raw.kind === "user" || raw.kind === "note" || raw.kind === "subhead") {
     const inlines = cleanInlines(raw.inlines);
     if (!inlines.length) return null;
     return { kind: raw.kind, inlines } as PageBlock;
+  }
+  if (raw.kind === "list") {
+    const rawItems = (raw as { items?: unknown; ordered?: unknown }).items;
+    if (!Array.isArray(rawItems)) return null;
+    const items: PageInline[][] = [];
+    for (const item of rawItems.slice(0, 80)) {
+      const inlines = cleanInlines(item);
+      if (inlines.length) items.push(inlines);
+    }
+    if (!items.length) return null;
+    return { kind: "list", ordered: (raw as { ordered?: unknown }).ordered === true, items };
   }
   if (raw.kind === "code") {
     const text = cleanString(raw.text, MAX_STRING);
@@ -121,6 +133,7 @@ function blockText(block: PageBlock): string {
   if (block.kind === "code") return block.text;
   if (block.kind === "actions") return block.items.map((item) => item.label).join(" ");
   if (block.kind === "input") return block.value || block.placeholder;
+  if (block.kind === "list") return block.items.map((item) => item.map((inline) => inline.text).join("")).join("\n");
   return block.inlines.map((inline) => inline.text).join("");
 }
 
@@ -128,13 +141,17 @@ function collectLinks(blocks: PageBlock[]): { href: string; text: string }[] {
   const links: { href: string; text: string }[] = [];
   const seen = new Set<string>();
   for (const block of blocks) {
-    if (block.kind !== "title" && block.kind !== "paragraph") continue;
-    for (const inline of block.inlines) {
-      if (!inline.href) continue;
-      const key = `${inline.href}\n${inline.text}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      links.push({ href: inline.href, text: inline.text });
+    const groups = block.kind === "list"
+      ? block.items
+      : (block.kind === "title" || block.kind === "paragraph" || block.kind === "user" || block.kind === "note" || block.kind === "subhead" ? [block.inlines] : []);
+    for (const inlines of groups) {
+      for (const inline of inlines) {
+        if (!inline.href) continue;
+        const key = `${inline.href}\n${inline.text}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        links.push({ href: inline.href, text: inline.text });
+      }
     }
   }
   return links;

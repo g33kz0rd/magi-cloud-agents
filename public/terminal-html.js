@@ -398,10 +398,16 @@
     return false;
   }
 
+  const ACTIVITY_PREFIX = /^[◆◈◇▸▼✦✧]\s*/;
+
+  function activityBody(text) {
+    return String(text || "").replace(ACTIVITY_PREFIX, "").trim();
+  }
+
   function isNote(text) {
     const line = String(text || "").trim();
     if (isDroppedActivity(line)) return false;
-    if (/^[◆•▸▼]\s*(?:Thought for|Edited|Searched|Read|Ran)\b/.test(line)) return true;
+    if (/^[◆◈◇▸▼✦✧]\s*(?:Thought for|Edited|Searched|Read|Ran|Created|Wrote|Updated|Exploring)\b/.test(line)) return true;
     if (/^(?:Thought for \d|Edited \d|Searched \d|Read \d|Read \S*[/.]\S*|Ran \d)/.test(line)) return true;
     return false;
   }
@@ -413,9 +419,47 @@
   }
 
   function isDroppedActivity(text) {
-    const line = String(text || "").replace(/^[◆•▸▼]\s*/, "").replace(/\s+/g, " ").trim();
+    const line = activityBody(text).replace(/\s+/g, " ").trim();
     if (!line || line.length > 120) return false;
     return /^(?:Worked for|Explored)\b/i.test(line);
+  }
+
+  function isSessionHeader(text) {
+    const line = String(text || "").replace(/\s+/g, " ").trim();
+    if (!line || line.length > 160) return false;
+    return /^(?:[\w./-]+)\s+\/(?:[^/\s]+\/){2,}[^/\s]+(?:\s+\d+(?:\.\d+)?k\s*\/\s*\d+(?:\.\d+)?k)?$/i.test(line);
+  }
+
+  function isLiveStatus(text) {
+    const line = String(text || "").replace(/\s+/g, " ").trim();
+    if (!line || line.length > 140) return false;
+    if (/^[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]\s*/.test(line)) return true;
+    if (/^(?:Starting session|Waiting for response|Compacting)\b/i.test(line)) return true;
+    if (/^Context \d+% full/i.test(line)) return true;
+    if (/^[▾]\s*Queued\b/i.test(line)) return true;
+    return false;
+  }
+
+  function isSubhead(text) {
+    const line = String(text || "").replace(/\s+/g, " ").trim();
+    if (line.length < 3 || line.length > 64) return false;
+    if (!/:$/.test(line)) return false;
+    if (/[.!?]/.test(line.slice(0, -1))) return false;
+    if (/https?:/i.test(line)) return false;
+    return true;
+  }
+
+  function asListItem(inlines) {
+    const text = inlineText(inlines);
+    const bullet = text.match(/^\s*[•\-]\s+/);
+    if (bullet && text.slice(bullet[0].length).trim()) {
+      return { ordered: false, inlines: skipChars(inlines, bullet[0].length) };
+    }
+    const numbered = text.match(/^\s*\d+[.)]\s+/);
+    if (numbered && text.slice(numbered[0].length).trim()) {
+      return { ordered: true, inlines: skipChars(inlines, numbered[0].length) };
+    }
+    return null;
   }
 
   function isChannelLabel(label) {
@@ -532,12 +576,12 @@
   }
 
   function noteText(value) {
-    return String(value || "").replace(/^[◆•▸▼]\s*/, "").replace(/\s+[>›»]\s*$/, "").trim();
+    return String(value || "").replace(ACTIVITY_PREFIX, "").replace(/\s+[>›»]\s*$/, "").trim();
   }
 
   function leadNote(inlines) {
     const text = inlineText(inlines);
-    const match = text.match(/^(\s*(?:[◆•▸▼]\s*)?(?:Thought for .{1,40}|Explored .{1,80}|Edited .{1,80}|Searched .{1,50}|Read .{1,40}|Ran .{1,40}))\s+(?=[A-Z])([\s\S]+)$/);
+    const match = text.match(/^(\s*(?:[◆◈◇▸▼✦✧]\s*)?Thought for .{1,40})\s+(?=[A-Z])([\s\S]+)$/);
     if (!match || !isNote(match[1].trim())) return null;
     const rest = skipChars(inlines, match[1].length);
     if (inlineText(rest).trim().length < 8) return null;
@@ -587,6 +631,14 @@
         prev.inlines.push(...next);
       } else blocks.push({ kind, inlines: next });
       separated = false;
+    }
+    function pushList(item) {
+      const next = trimInlines(item.inlines);
+      if (!inlineText(next).trim()) return;
+      const prev = blocks[blocks.length - 1];
+      if (prev && prev.kind === "list" && Boolean(prev.ordered) === Boolean(item.ordered)) prev.items.push(next);
+      else blocks.push({ kind: "list", ordered: Boolean(item.ordered), items: [next] });
+      separated = true;
     }
     function pushQueue(body, rowButtons, row) {
       const next = trimInlines(body);
@@ -663,7 +715,7 @@
       const composerLine = Boolean(field && PROMPT.test(field.raw) && !markedQueue && !queueHeader);
       if (frame || composerLine) queueFollows = false;
       if (field && !composerLine && (queueHeader || markedQueue || queueFollows)) field = null;
-      if (isDroppedActivity(proseText) || isModelStatus(proseText)) {
+      if (isDroppedActivity(proseText) || isModelStatus(proseText) || isSessionHeader(proseText)) {
         queueFollows = false;
         separated = true;
         const channel = buttons.filter((button) => isChannelLabel(button.label));
@@ -731,11 +783,16 @@
           separated = false;
         } else if (!separated && blocks.length && blocks[blocks.length - 1].kind === "user" && !(parts.length === 1 && isTitle(parts[0], body, buttons))) {
           pushJoined("user", body);
+        } else if (bodyText && (isThinking(bodyText) || isLiveStatus(bodyText))) {
+          blocks.push({ kind: "note", aside: true, inlines: trimInlines(body) });
+          separated = true;
+        } else if (asListItem(body)) {
+          pushList(asListItem(body));
         } else if (parts.length === 1 && isTitle(parts[0], body, buttons)) {
           blocks.push({ kind: "title", inlines: trimInlines(body) });
           separated = true;
-        } else if (bodyText && isThinking(bodyText)) {
-          blocks.push({ kind: "note", aside: true, inlines: trimInlines(body) });
+        } else if (bodyText && isSubhead(bodyText)) {
+          blocks.push({ kind: "subhead", inlines: trimInlines(body) });
           separated = true;
         } else if (bodyText) pushJoined("paragraph", body);
       }
@@ -763,6 +820,7 @@
     if (block.kind === "code") return block.text;
     if (block.kind === "actions") return block.items.map((item) => item.label).join(" ");
     if (block.kind === "input") return block.value || block.placeholder;
+    if (block.kind === "list") return (block.items || []).map((item) => inlineText(item)).join("\n");
     return inlineText(block.inlines);
   }
 
@@ -770,22 +828,49 @@
     const links = [];
     const seen = new Set();
     for (let i = 0; i < blocks.length; i += 1) {
-      const inlines = blocks[i].inlines || [];
-      for (let j = 0; j < inlines.length; j += 1) {
-        if (!inlines[j].href) continue;
-        const key = `${inlines[j].href}\n${inlines[j].text}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        links.push({ href: inlines[j].href, text: inlines[j].text });
+      const groups = blocks[i].kind === "list" ? (blocks[i].items || []) : [blocks[i].inlines || []];
+      for (let g = 0; g < groups.length; g += 1) {
+        const inlines = groups[g] || [];
+        for (let j = 0; j < inlines.length; j += 1) {
+          if (!inlines[j].href) continue;
+          const key = `${inlines[j].href}\n${inlines[j].text}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          links.push({ href: inlines[j].href, text: inlines[j].text });
+        }
       }
     }
     return links;
   }
 
+  function formatPlain(text) {
+    const src = String(text ?? "");
+    const re = /`([^`\n]+)`|(^|[\s([{"'])((?:~\/|\/)[^\s<>"']+|(?:[\w.-]+\/)+[\w.-]+\.[A-Za-z][A-Za-z0-9]{0,7})/g;
+    let out = "";
+    let last = 0;
+    let match = re.exec(src);
+    while (match) {
+      out += escapeText(src.slice(last, match.index));
+      if (match[2]) out += escapeText(match[2]);
+      let code = match[1] || match[3] || "";
+      let extra = "";
+      while (code.length && /[.,);:!?]$/.test(code)) {
+        extra = code.slice(-1) + extra;
+        code = code.slice(0, -1);
+      }
+      if (code) out += `<code class="html-inline">${escapeText(code)}</code>`;
+      if (extra) out += escapeText(extra);
+      last = match.index + match[0].length;
+      match = re.exec(src);
+    }
+    if (last < src.length) out += escapeText(src.slice(last));
+    return out;
+  }
+
   function renderInlines(inlines) {
     return (Array.isArray(inlines) ? inlines : []).map((inline) => {
-      let html = escapeText(inline.text);
       const href = safeHref(inline.href);
+      let html = href ? escapeText(inline.text) : formatPlain(inline.text);
       if (href) html = `<a href="${escapeAttr(href)}" target="_blank" rel="noopener noreferrer">${html}</a>`;
       if (inline.bold) html = `<strong>${html}</strong>`;
       if (inline.italic) html = `<em>${html}</em>`;
@@ -793,11 +878,37 @@
     }).join("");
   }
 
+  function renderNote(block) {
+    let html = renderInlines(block.inlines);
+    if (!block.aside) {
+      html = html.replace(/(\+\d+)/g, '<span class="html-add">$1</span>');
+      html = html.replace(/(^|[\s>])(-\d+)(?![\w])/g, '$1<span class="html-del">$2</span>');
+    }
+    return `<p class="html-note${block.aside ? " html-aside" : ""}">${html}</p>`;
+  }
+
+  function renderParagraph(block) {
+    const text = inlineText(block.inlines).trim();
+    const bullets = text.match(/•\s+\S/g) || [];
+    if (bullets.length >= 2 && /^\s*•/.test(text)) {
+      const items = text.split(/\s*•\s+/).map((part) => part.trim()).filter(Boolean);
+      if (items.length >= 2) return `<ul class="html-list">${items.map((item) => `<li>${formatPlain(item)}</li>`).join("")}</ul>`;
+    }
+    if (isSubhead(text)) return `<h3 class="html-subhead">${renderInlines(block.inlines)}</h3>`;
+    return `<p>${renderInlines(block.inlines)}</p>`;
+  }
+
   function renderBlock(block) {
     if (block.kind === "title") return `<h2>${renderInlines(block.inlines)}</h2>`;
+    if (block.kind === "subhead") return `<h3 class="html-subhead">${renderInlines(block.inlines)}</h3>`;
     if (block.kind === "user") return `<p class="html-user">${renderInlines(block.inlines)}</p>`;
-    if (block.kind === "note") return `<p class="html-note${block.aside ? " html-aside" : ""}">${renderInlines(block.inlines)}</p>`;
-    if (block.kind === "paragraph") return `<p>${renderInlines(block.inlines)}</p>`;
+    if (block.kind === "note") return renderNote(block);
+    if (block.kind === "paragraph") return renderParagraph(block);
+    if (block.kind === "list") {
+      const tag = block.ordered ? "ol" : "ul";
+      const items = Array.isArray(block.items) ? block.items : [];
+      return `<${tag} class="html-list">${items.map((item) => `<li>${renderInlines(item)}</li>`).join("")}</${tag}>`;
+    }
     if (block.kind === "code") return `<pre class="html-code">${escapeText(block.text)}</pre>`;
     if (block.kind === "queue") {
       const actions = Array.isArray(block.actions) ? block.actions : [];

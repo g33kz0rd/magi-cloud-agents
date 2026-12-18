@@ -233,6 +233,40 @@ test("a queued prompt has steer, edit, and remove icons", () => {
   assert.match(plainHtml, /data-queue-index="1"[^>]*data-queue-count="2"/);
 });
 
+test("activity chips, lists, paths, and the session header stay readable", () => {
+  const page = html.pageFromLines([
+    { runs: [{ text: "master /v/l/c/r/g33kz0rd/magi-cloud-agents                                          53k / 256k" }] },
+    { runs: [{ text: "  [Dashboard]" }] },
+    { runs: [{ text: "> improve readability" }] },
+    { runs: [{ text: "" }] },
+    { runs: [{ text: "◆ Thought for 8.8s" }] },
+    { runs: [{ text: "You want the page easier to scan." }] },
+    { runs: [{ text: "◈ Explored 4 directories, 13 files, 9 searches" }] },
+    { runs: [{ text: "◈ Edited 2 files, explored 13 files, 5 searches, ran 5 commands +119 -3" }] },
+    { runs: [{ text: "What is already in place:" }] },
+    { runs: [{ text: "• Playwright is on the path in ~/.cache/ms-playwright." }] },
+    { runs: [{ text: "• Headless Chromium launches with no display." }] },
+    { runs: [{ text: "The server is playwright in ~/.grok/config.toml." }] },
+    { runs: [{ text: "  [unified]" }] },
+  ], { cursorRow: -1, rows: 64 });
+  assert.equal(page.text.includes("magi-cloud-agents"), false);
+  assert.equal(page.text.includes("Explored 4 directories"), false);
+  assert.equal(page.blocks.some((block) => block.kind === "note" && (block.inlines || []).some((inline) => inline.text.includes("Edited 2 files"))), true);
+  assert.equal(page.blocks.some((block) => block.kind === "subhead"), true);
+  assert.equal(page.blocks.some((block) => block.kind === "list"), true);
+  const rendered = html.renderPage(page);
+  assert.match(rendered, /class="html-note"/);
+  assert.match(rendered, /class="html-subhead"/);
+  assert.match(rendered, /<ul class="html-list">/);
+  assert.match(rendered, /<code class="html-inline">~\/\.cache\/ms-playwright<\/code>/);
+  assert.match(rendered, /<code class="html-inline">~\/\.grok\/config\.toml<\/code>/);
+  assert.match(rendered, /class="html-add">\+119</);
+  assert.match(rendered, /class="html-del">-3</);
+  assert.equal(rendered.includes("Explored 4 directories"), false);
+  assert.match(rendered, />Dashboard</);
+  assert.match(rendered, />unified</);
+});
+
 test("a user turn opens a section with a divider after the first", () => {
   const page = html.pageFromLines([
     { runs: [{ text: "> first question" }] },
@@ -283,6 +317,9 @@ test("the page serves the html view toggle from both copies", () => {
   assert.match(web, /resizeSendTimer/);
   assert.match(web, /html-user/);
   assert.match(web, /html-section \+ \.html-section/);
+  assert.match(web, /html-subhead/);
+  assert.match(web, /html-list/);
+  assert.match(web, /html-inline/);
   assert.match(web, /html-queue/);
   assert.match(web, /function runQueue/);
   assert.match(web, /200×64/);

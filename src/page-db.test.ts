@@ -50,12 +50,17 @@ test("parsed pages are stored, deduped, sanitized, and capped per session", () =
     blocks: [
       { kind: "user", inlines: [{ text: "resize the terminal" }] },
       { kind: "note", inlines: [{ text: "Thought for 1s" }] },
+      { kind: "subhead", inlines: [{ text: "What is already in place:" }] },
+      { kind: "list", ordered: false, items: [[{ text: "Playwright is on the path" }], [{ text: "docs", href: "https://example.com/docs" }]] },
     ],
   });
   assert.equal(shaped.saved, true);
   const shape = latestSessionPage("sess_shape");
   assert.equal(shape?.blocks.some((block) => block.kind === "user" && block.inlines.some((inline) => inline.text === "resize the terminal")), true);
   assert.equal(shape?.blocks.some((block) => block.kind === "note"), true);
+  assert.equal(shape?.blocks.some((block) => block.kind === "subhead"), true);
+  assert.equal(shape?.blocks.some((block) => block.kind === "list" && block.items.length === 2), true);
+  assert.equal(shape?.links.some((link) => link.href === "https://example.com/docs"), true);
 
   for (let i = 0; i < 45; i += 1) saveSessionPage("sess_cap", page(`note ${i}`));
   const pages = listSessionPages("sess_cap");
