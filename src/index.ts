@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { ensureAgentConfigs } from "./agent-config.js";
 import { ensureGitIdentity } from "./git.js";
@@ -10,11 +11,13 @@ import { openPageDb } from "./page-db.js";
 import { pumpJobs } from "./repos.js";
 import { startPtySweeper } from "./pty.js";
 import { reconcileSessions, startPoller } from "./sessions.js";
+import { migrateLegacyUploads, uploadStore } from "./uploads.js";
 
 const cfg = loadConfig();
 setConfig(cfg);
 fs.mkdirSync(cfg.reposRoot, { recursive: true });
 fs.mkdirSync(path.join(cfg.dataDir, "sessions"), { recursive: true });
+migrateLegacyUploads(os.tmpdir(), uploadStore(cfg.dataDir));
 openDb(path.join(cfg.dataDir, "cloud-agent.db"));
 openPageDb(path.join(cfg.dataDir, "pages.json"));
 

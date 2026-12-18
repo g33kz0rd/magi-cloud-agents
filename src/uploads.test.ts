@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { chooseUploadRoot, discardStage, dropDirectory, listUploadFiles, moveStagedUploads, newUploadToken, prepareUploadFile, promptWithFiles, resolveUploadRoot, safeRelative, saveStagedUpload, stageDirectory } from "./uploads.js";
+import { chooseUploadRoot, deleteRepoUploads, discardStage, dropDirectory, listRepoUploads, listUploadFiles, migrateLegacyUploads, moveStagedUploads, newUploadToken, prepareUploadFile, promptWithFiles, resolveRepoUpload, resolveUploadRoot, safeRelative, saveStagedUpload, stageDirectory, uploadOpenType, uploadStore } from "./uploads.js";
 
 test("safeRelative keeps ordinary files and nested drops", () => {
   assert.equal(safeRelative("notes.txt"), "notes.txt");
@@ -112,5 +112,51 @@ test("staged uploads move into the session drop directory and join the prompt", 
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
     fs.rmSync(dest, { recursive: true, force: true });
+  }
+});
+
+test("saved repo uploads can be listed, opened, and deleted", () => {
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), "upload-store-"));
+  try {
+    const store = uploadStore(data);
+    assert.equal(store, path.join(data, "uploads"));
+    const drop = dropDirectory(store, "g33kz0rd/magi-cloud-agents", "sess_abcd1234")!;
+    fs.mkdirSync(drop, { recursive: true });
+    fs.writeFileSync(path.join(drop, "notes.txt"), "hello");
+    fs.mkdirSync(path.join(drop, "docs"));
+    fs.writeFileSync(path.join(drop, "docs", "a.md"), "doc");
+    const listed = listRepoUploads(store, "g33kz0rd/magi-cloud-agents");
+    assert.deepEqual(listed.map((file) => file.path).sort(), ["docs/a.md", "notes.txt"]);
+    assert.equal(listed.every((file) => file.session_id === "sess_abcd1234"), true);
+    const opened = resolveRepoUpload(store, "g33kz0rd/magi-cloud-agents", "sess_abcd1234", "notes.txt");
+    assert.equal(fs.readFileSync(opened!, "utf8"), "hello");
+    assert.equal(resolveRepoUpload(store, "g33kz0rd/magi-cloud-agents", "sess_abcd1234", "../notes.txt"), null);
+    assert.equal(deleteRepoUploads(store, "g33kz0rd/magi-cloud-agents", { files: [{ session_id: "sess_abcd1234", path: "notes.txt" }] }), 1);
+    assert.deepEqual(listRepoUploads(store, "g33kz0rd/magi-cloud-agents").map((file) => file.path), ["docs/a.md"]);
+    assert.equal(deleteRepoUploads(store, "g33kz0rd/magi-cloud-agents", { all: true }), 1);
+    assert.deepEqual(listRepoUploads(store, "g33kz0rd/magi-cloud-agents"), []);
+    assert.equal(uploadOpenType("shot.PNG").inline, true);
+    assert.equal(uploadOpenType("page.html").inline, false);
+  } finally {
+    fs.rmSync(data, { recursive: true, force: true });
+  }
+});
+
+test("legacy temp drops move into the persistent store", () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "legacy-drop-"));
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), "legacy-data-"));
+  try {
+    const legacy = path.join(temp, "github.com", "g33kz0rd", "magi-cloud-agents", "sess_abcd1234", "drag-n-drop");
+    fs.mkdirSync(legacy, { recursive: true });
+    fs.writeFileSync(path.join(legacy, "keep.txt"), "saved");
+    const store = uploadStore(data);
+    migrateLegacyUploads(temp, store);
+    const moved = resolveRepoUpload(store, "g33kz0rd/magi-cloud-agents", "sess_abcd1234", "keep.txt");
+    assert.equal(fs.readFileSync(moved!, "utf8"), "saved");
+    assert.equal(fs.readFileSync(path.join(temp, "github.com", "g33kz0rd", "magi-cloud-agents", "sess_abcd1234", "drag-n-drop", "keep.txt"), "utf8"), "saved");
+    assert.equal(fs.lstatSync(path.join(temp, "github.com")).isSymbolicLink(), true);
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+    fs.rmSync(data, { recursive: true, force: true });
   }
 });

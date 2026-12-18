@@ -1,6 +1,5 @@
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { paneAtPrompt, paneLooksBusy } from "./activity.js";
 import { configureOpenCode, ensureAgentConfigs } from "./agent-config.js";
@@ -17,7 +16,7 @@ import { findRepo, type RepoRow } from "./repos.js";
 import { pendingPromptReady, sessionLost } from "./tmux-host.js";
 import { capturePane, isPaneStopped, paneState, sendKeys, shellQuote, signalPane, tmuxHas, tmuxHostUp, tmuxKill, tmuxNew, tmuxPersist } from "./tmux.js";
 import { cleanSessionTitle, titleForNewSession } from "./session-title.js";
-import { dropDirectory, moveStagedUploads, promptWithFiles, stageDirectory } from "./uploads.js";
+import { dropDirectory, moveStagedUploads, promptWithFiles, stageDirectory, uploadStore } from "./uploads.js";
 
 export interface SessionRow {
   id: string;
@@ -554,9 +553,13 @@ export function requireSession(id: string): SessionRow {
   return row;
 }
 
+function savedUploads(): string {
+  return uploadStore(config().dataDir);
+}
+
 /** Move files staged on the new-session form into this session's drop directory. */
 function takeUploads(slug: string, id: string, token: string): string[] {
-  const stage = stageDirectory(os.tmpdir(), token.trim());
+  const stage = stageDirectory(savedUploads(), token.trim());
   if (!stage) throw new HttpError(400, "Invalid upload");
   const claimed = `${stage}.claimed`;
   try {
@@ -564,7 +567,7 @@ function takeUploads(slug: string, id: string, token: string): string[] {
   } catch {
     throw new HttpError(400, "Those attached files are no longer available");
   }
-  const drop = dropDirectory(os.tmpdir(), slug, id);
+  const drop = dropDirectory(savedUploads(), slug, id);
   if (!drop) {
     fs.rmSync(claimed, { recursive: true, force: true });
     throw new HttpError(409, "That session has no repository");
@@ -583,11 +586,11 @@ function takeUploads(slug: string, id: string, token: string): string[] {
   }
 }
 
-/** Temp folder that receives files dropped onto this session. */
+/** Persistent folder that receives files dropped onto this session. */
 export function sessionDropDir(id: string): string {
   const row = requireSession(id);
   if (row.state === "archived") throw new HttpError(409, "That session is archived");
-  const dir = dropDirectory(os.tmpdir(), publicSession(row).repo, row.id);
+  const dir = dropDirectory(savedUploads(), publicSession(row).repo, row.id);
   if (!dir) throw new HttpError(409, "That session has no repository");
   fs.mkdirSync(dir, { recursive: true, mode: 0o755 });
   return dir;

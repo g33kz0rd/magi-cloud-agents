@@ -1,6 +1,5 @@
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import cookie from "@fastify/cookie";
@@ -22,6 +21,7 @@ import {
   setSessionCookie,
 } from "./auth.js";
 import { config } from "./context.js";
+import { db } from "./db.js";
 import { HttpError } from "./errors.js";
 import { hostInfo } from "./host.js";
 import { handleMcp } from "./mcp.js";
@@ -29,10 +29,21 @@ import { modelsPublic, providerPublic, saveProviders } from "./providers.js";
 import { latestSessionPage, saveSessionPage } from "./page-db.js";
 import { parseAppPath } from "./page-path.js";
 import { attachPty } from "./pty.js";
-import { createGithubRepo, githubRepos, listRepos, queueClone, repoInfo, repoStatus, syncRepo, updateRepoTargets } from "./repos.js";
+import { createGithubRepo, findRepo, githubRepos, listRepos, queueClone, repoInfo, repoStatus, syncRepo, updateRepoTargets } from "./repos.js";
 import { archiveSession, attachSession, changeModel, createSession, executePlan, renameSession, requireSession, resumeSession, sessionDropDir, sessionInfo, suspendSession, unarchiveSession } from "./sessions.js";
 import { allowsHtmlView } from "./terminal-view.js";
-import { discardStage, MAX_UPLOAD_BYTES, newUploadToken, prepareUploadFile, saveStagedUpload } from "./uploads.js";
+import {
+  deleteRepoUploads,
+  discardStage,
+  listRepoUploads,
+  MAX_UPLOAD_BYTES,
+  newUploadToken,
+  prepareUploadFile,
+  resolveRepoUpload,
+  saveStagedUpload,
+  uploadOpenType,
+  uploadStore,
+} from "./uploads.js";
 import { planUsage } from "./usage.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -62,14 +73,36 @@ function needsAuth(url: string): boolean {
   return pathname.startsWith("/api/");
 }
 
-function parseRepoRef(rest: string): { key: string; action: "info" | "status" | "sync" } {
-  for (const action of ["status", "sync"] as const) {
+function parseRepoRef(rest: string): { key: string; action: "info" | "status" | "sync" | "files" | "file" } {
+  for (const action of ["status", "sync", "files", "file"] as const) {
     const suffix = `/${action}`;
     if (!rest.endsWith(suffix)) continue;
     const prefix = rest.slice(0, -suffix.length);
     if (prefix.includes("/") || prefix.startsWith("repo_")) return { key: prefix, action };
   }
   return { key: rest, action: "info" };
+}
+
+function savedUploads(): string {
+  return uploadStore(config().dataDir);
+}
+
+function sessionTitles(ids: string[]): Map<string, string> {
+  const titles = new Map<string, string>();
+  if (!ids.length) return titles;
+  const unique = [...new Set(ids)];
+  const placeholders = unique.map(() => "?").join(",");
+  const rows = db()
+    .prepare(`SELECT id, title FROM agent_sessions WHERE id IN (${placeholders})`)
+    .all(...unique) as Array<{ id: string; title: string }>;
+  for (const row of rows) titles.set(row.id, row.title || "");
+  return titles;
+}
+
+function contentDisposition(name: string, inline: boolean): string {
+  const base = path.basename(name).replace(/[\r\n"]/g, "_") || "file";
+  const encoded = encodeURIComponent(base);
+  return `${inline ? "inline" : "attachment"}; filename="${base}"; filename*=UTF-8''${encoded}`;
 }
 
 async function guard(request: FastifyRequest, reply: FastifyReply): Promise<boolean> {
@@ -264,6 +297,33 @@ export async function buildApp() {
         const query = request.query as { path?: string };
         return await repoStatus(ref.key, typeof query.path === "string" ? query.path : "");
       }
+      if (ref.action === "files") {
+        const repo = findRepo(ref.key);
+        const files = listRepoUploads(savedUploads(), repo.slug);
+        const titles = sessionTitles(files.map((file) => file.session_id));
+        return {
+          repo: repo.slug,
+          files: files.map((file) => ({
+            ...file,
+            title: titles.get(file.session_id) || "",
+          })),
+        };
+      }
+      if (ref.action === "file") {
+        const repo = findRepo(ref.key);
+        const query = request.query as { session?: string; name?: string };
+        const sessionId = typeof query.session === "string" ? query.session : "";
+        const name = typeof query.name === "string" ? query.name : "";
+        const file = resolveRepoUpload(savedUploads(), repo.slug, sessionId, name);
+        if (!file) throw new HttpError(404, "File not found");
+        const opened = uploadOpenType(name);
+        return reply
+          .header("cache-control", "no-store")
+          .header("x-content-type-options", "nosniff")
+          .header("content-disposition", contentDisposition(name, opened.inline))
+          .type(opened.type)
+          .send(fs.createReadStream(file));
+      }
       return repoInfo(ref.key);
     } catch (err) {
       sendError(reply, err, request.log);
@@ -274,6 +334,21 @@ export async function buildApp() {
     try {
       const rest = (request.params as { "*": string })["*"];
       const ref = parseRepoRef(rest);
+      if (ref.action === "files") {
+        const repo = findRepo(ref.key);
+        const body = (request.body ?? {}) as { all?: boolean; files?: Array<{ session_id?: string; path?: string }> };
+        const removed = body.all === true
+          ? deleteRepoUploads(savedUploads(), repo.slug, { all: true })
+          : deleteRepoUploads(savedUploads(), repo.slug, {
+              files: Array.isArray(body.files)
+                ? body.files.map((item) => ({
+                    session_id: typeof item?.session_id === "string" ? item.session_id : "",
+                    path: typeof item?.path === "string" ? item.path : "",
+                  }))
+                : [],
+            });
+        return { ok: true, removed, files: listRepoUploads(savedUploads(), repo.slug).length };
+      }
       if (ref.action !== "sync") throw new HttpError(404, "Not found");
       const body = (request.body ?? {}) as { path?: string };
       return await syncRepo(ref.key, typeof body.path === "string" ? body.path : "");
@@ -411,7 +486,7 @@ export async function buildApp() {
       const bytes = Buffer.isBuffer(request.body) ? request.body : Buffer.alloc(0);
       let token = typeof query.token === "string" ? query.token.trim() : "";
       if (!token) token = newUploadToken();
-      const saved = saveStagedUpload(os.tmpdir(), token, name, bytes);
+      const saved = saveStagedUpload(savedUploads(), token, name, bytes);
       return { ok: true, token: saved.token, name: saved.name };
     } catch (err) {
       if (err instanceof Error && !(err instanceof HttpError)) {
@@ -427,7 +502,7 @@ export async function buildApp() {
     try {
       const token = ((request.query as { token?: string }).token || "").trim();
       try {
-        discardStage(os.tmpdir(), token);
+        discardStage(savedUploads(), token);
       } catch {
         throw new HttpError(400, "Invalid upload");
       }
