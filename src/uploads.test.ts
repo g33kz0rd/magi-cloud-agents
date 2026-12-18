@@ -137,6 +137,13 @@ test("saved repo uploads can be listed, opened, and deleted", () => {
     assert.deepEqual(listRepoUploads(store, "g33kz0rd/magi-cloud-agents"), []);
     assert.equal(uploadOpenType("shot.PNG").inline, true);
     assert.equal(uploadOpenType("page.html").inline, false);
+    const web = fs.readFileSync("web/index.html", "utf8");
+    const pub = fs.readFileSync("public/index.html", "utf8");
+    assert.equal(web, pub);
+    assert.match(web, /function fileThumb/);
+    assert.match(web, /class="file-thumb"/);
+    assert.match(web, /aria-label="Open \$\{esc\(file\.path\)\} in a new tab"/);
+    assert.match(web, /title="Open in new tab"/);
   } finally {
     fs.rmSync(data, { recursive: true, force: true });
   }

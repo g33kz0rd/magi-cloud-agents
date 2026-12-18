@@ -380,6 +380,58 @@
       overflow-y: auto;
       overscroll-behavior: contain;
     }
+    .file-thumb {
+      width: 3.5rem;
+      height: 3.5rem;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      border-radius: 0.5rem;
+      border: 1px solid #2e2e36;
+      background: #09090b;
+      color: #a1a1aa;
+      text-decoration: none;
+    }
+    .file-thumb img,
+    .file-thumb iframe {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      border: 0;
+      pointer-events: none;
+      background: #fff;
+    }
+    .file-thumb-kind {
+      font-family: "JetBrains Mono", ui-monospace, monospace;
+      font-size: 10px;
+      letter-spacing: 0.04em;
+    }
+    .file-thumb-text {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      padding: 0.25rem;
+      overflow: hidden;
+      font-family: "JetBrains Mono", ui-monospace, monospace;
+      font-size: 6px;
+      line-height: 1.2;
+      color: #d4d4d8;
+      white-space: pre-wrap;
+      word-break: break-all;
+    }
+    .file-open {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 2.25rem;
+      height: 2.25rem;
+      flex-shrink: 0;
+      border-radius: 0.5rem;
+      color: #a1a1aa;
+    }
+    .file-open:hover { color: #fff; background: #222228; }
   </style>
 </head>
 <body class="bg-surface-950 text-zinc-200 font-sans antialiased overflow-hidden">
@@ -647,7 +699,7 @@
   </div>
 
   <div id="files-modal" class="hidden fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
-    <div class="bg-surface-900 border border-surface-700 rounded-xl max-w-lg w-full p-6 space-y-3 max-h-[90vh] flex flex-col overflow-hidden">
+    <div class="bg-surface-900 border border-surface-700 rounded-xl max-w-xl w-full p-6 space-y-3 max-h-[90vh] flex flex-col overflow-hidden">
       <div class="flex justify-between items-start gap-3 shrink-0"><h3 id="files-title" class="text-white font-semibold min-w-0">Attached files</h3><button type="button" data-close class="text-zinc-400 shrink-0" aria-label="Close">✕</button></div>
       <div class="relative shrink-0">
         <svg viewBox="0 0 24 24" class="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-zinc-500 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
@@ -3860,6 +3912,57 @@
     function fileRowKey(file) {
       return `${file.session_id}\t${file.path}`;
     }
+    function fileExt(name) {
+      const base = String(name || "").split("/").pop() || "";
+      const dot = base.lastIndexOf(".");
+      return dot >= 0 ? base.slice(dot + 1).toLowerCase() : "";
+    }
+    function filePreviewKind(name) {
+      const ext = fileExt(name);
+      if (["png", "jpg", "jpeg", "gif", "webp", "bmp"].includes(ext)) return "image";
+      if (ext === "pdf") return "pdf";
+      if (["txt", "md", "csv", "json", "log"].includes(ext)) return "text";
+      return "file";
+    }
+    function fileKindLabel(name) {
+      return (fileExt(name) || "file").slice(0, 4).toUpperCase();
+    }
+    function fileThumb(slug, file) {
+      const url = fileOpenUrl(slug, file);
+      const kind = filePreviewKind(file.path);
+      const open = `href="${esc(url)}" target="_blank" rel="noopener noreferrer"`;
+      if (kind === "image") {
+        return `<a ${open} class="file-thumb" tabindex="-1" aria-hidden="true"><img src="${esc(url)}" alt="" loading="lazy" decoding="async" /></a>`;
+      }
+      if (kind === "pdf") {
+        return `<a ${open} class="file-thumb" tabindex="-1" aria-hidden="true"><iframe src="${esc(url)}#toolbar=0&navpanes=0&scrollbar=0&view=Fit" title="" tabindex="-1"></iframe></a>`;
+      }
+      if (kind === "text") {
+        return `<a ${open} class="file-thumb" tabindex="-1" aria-hidden="true"><pre class="file-thumb-text" data-file-text="${esc(url)}">${esc(fileKindLabel(file.path))}</pre></a>`;
+      }
+      return `<a ${open} class="file-thumb" tabindex="-1" aria-hidden="true"><span class="file-thumb-kind">${esc(fileKindLabel(file.path))}</span></a>`;
+    }
+    function fileOpenButton(slug, file) {
+      const url = fileOpenUrl(slug, file);
+      return `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer" class="file-open" title="Open in new tab" aria-label="Open ${esc(file.path)} in a new tab"><svg viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 5h5v5"/><path d="M10 14 19 5"/><path d="M19 13v6a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h6"/></svg></a>`;
+    }
+    async function paintFileTextThumbs(slug) {
+      const nodes = [...document.querySelectorAll("#files-list [data-file-text]")];
+      await Promise.all(nodes.map(async (node) => {
+        const url = node.getAttribute("data-file-text") || "";
+        if (!url) return;
+        try {
+          const res = await fetch(url, { credentials: "same-origin" });
+          if (!res.ok) return;
+          const text = (await res.text()).replace(/\s+/g, " ").trim().slice(0, 180);
+          if (document.getElementById("files-modal")?.dataset.slug !== slug) return;
+          if (!node.isConnected) return;
+          node.textContent = text || node.textContent;
+        } catch {
+          /* keep the extension label */
+        }
+      }));
+    }
     function paintFilesSearchClear() {
       const search = document.getElementById("files-search");
       document.getElementById("files-search-clear").classList.toggle("hidden", !search.value);
@@ -3926,17 +4029,20 @@
           const key = fileRowKey(file);
           const checked = keepSelected.has(key) ? " checked" : "";
           const session = file.title ? `${file.title} · ${file.session_id}` : file.session_id;
-          return `<div class="flex items-start gap-2 rounded-lg border border-surface-800 px-3 py-2">
-            <input data-file-check data-session="${esc(file.session_id)}" data-path="${esc(file.path)}" type="checkbox" class="mt-1"${checked} />
+          return `<div class="flex items-center gap-2 rounded-lg border border-surface-800 px-3 py-2">
+            <input data-file-check data-session="${esc(file.session_id)}" data-path="${esc(file.path)}" type="checkbox"${checked} />
+            ${fileThumb(slug, file)}
             <div class="min-w-0 flex-1">
               <a href="${esc(fileOpenUrl(slug, file))}" target="_blank" rel="noopener noreferrer" class="text-emerald-300 hover:text-emerald-200 break-all">${esc(file.path)}</a>
               <div class="text-[10px] font-mono text-zinc-500">${esc(session)} · ${esc(formatBytes(file.size))} · ${esc(formatWhen(file.saved_at))}</div>
             </div>
+            ${fileOpenButton(slug, file)}
           </div>`;
         }).join("") : `<p class="text-zinc-500">${query ? "No attached files match." : "No attached files for this repo."}</p>`;
         paintFilesActions(rows.length);
         paintRepoFilesLabel(slug);
         list.scrollTop = keepScroll;
+        paintFileTextThumbs(slug);
       } catch (err) {
         list.innerHTML = `<p class="text-red-300">${esc(err.message)}</p>`;
         modal.dataset.total = "0";
@@ -3974,6 +4080,14 @@
       if (!event.target.closest("[data-file-check]")) return;
       paintFilesActions(document.querySelectorAll("#files-list [data-file-check]").length);
     });
+    document.getElementById("files-list").addEventListener("error", (event) => {
+      const img = event.target;
+      if (!(img instanceof HTMLImageElement) || !img.closest(".file-thumb")) return;
+      const tile = document.createElement("span");
+      tile.className = "file-thumb-kind";
+      tile.textContent = "IMG";
+      img.replaceWith(tile);
+    }, true);
     document.getElementById("files-delete-selected").addEventListener("click", () => {
       const files = selectedFileRows();
       if (!files.length) return;
