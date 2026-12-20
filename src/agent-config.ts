@@ -11,15 +11,27 @@ Commit on that branch. Push to \`origin\` as soon as the change works.
 Every commit and merge is authored and committed by ${GIT_IDENTITY_NAME} <${GIT_IDENTITY_EMAIL}>. Do not set another author or committer. Do not change git user.name or user.email.
 `;
 
+export const PULL_BEFORE_WORK_RULE = `# Pull before work
+
+Before starting any work, pull the latest changes from origin so this agent and session are on the current default branch.
+
+Stay on \`main\`, or \`master\` when \`master\` is the default. Fetch origin, then fast-forward with \`git pull --ff-only\`. Do this at the start of the session and again before each later piece of work.
+
+If the pull cannot fast-forward, or local changes block it, stop and report that. Do not discard local work, force-push, reset, or rewrite history to make the pull succeed.
+`;
+
+export const AGENT_RULES = `${DEFAULT_BRANCH_RULE}\n${PULL_BEFORE_WORK_RULE}`;
+
 export function ensureAgentConfigs(home = process.env.HOME || "/home/gik"): void {
   const grokRules = path.join(home, ".grok", "rules");
   fs.mkdirSync(grokRules, { recursive: true });
   fs.writeFileSync(path.join(grokRules, "default-branch.md"), DEFAULT_BRANCH_RULE);
+  fs.writeFileSync(path.join(grokRules, "pull-before-work.md"), PULL_BEFORE_WORK_RULE);
 
   const opencodeDir = path.join(home, ".config", "opencode");
   fs.mkdirSync(opencodeDir, { recursive: true });
   const agentsPath = path.join(opencodeDir, "AGENTS.md");
-  fs.writeFileSync(agentsPath, DEFAULT_BRANCH_RULE);
+  fs.writeFileSync(agentsPath, AGENT_RULES);
 
   const configPath = path.join(opencodeDir, "opencode.json");
   let parsed: Record<string, unknown> = {};
