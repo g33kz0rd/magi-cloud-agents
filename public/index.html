@@ -331,6 +331,8 @@
       }
       #sidebar-tree button { min-height: 2rem; }
       #plan-usage { min-height: 2.25rem; min-width: 2.25rem; }
+      #collapse-repos-btn,
+      #sidebar-foot-toggle { min-height: 2.25rem; min-width: 2.25rem; }
       #rename-session,
       #archive-btn,
       .session-row-icon { display: none !important; }
@@ -395,6 +397,8 @@
       height: 10px;
     }
     #plan-usage-wrap.is-open .plan-usage-pop { display: block; }
+    #sidebar-foot.foot-min #sidebar-foot-stats { display: none; }
+    #sidebar-foot.foot-min #sidebar-foot-toggle svg { transform: rotate(180deg); }
     @media (prefers-reduced-motion: reduce) {
       .session-spinner { animation: none; }
       #sidebar { transition: none; }
@@ -521,15 +525,20 @@
         </div>
       </div>
       <div class="px-3 pt-3 pb-1 shrink-0">
-        <div class="relative">
-          <svg viewBox="0 0 24 24" class="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-zinc-500 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-          <input id="session-search" type="text" role="searchbox" placeholder="Search sessions" autocomplete="off" spellcheck="false" aria-label="Search sessions" aria-controls="sidebar-tree" class="w-full bg-surface-950 border border-surface-700 rounded-lg pl-8 pr-7 py-1.5 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-emerald-500" />
-          <button id="session-search-clear" type="button" class="hidden absolute right-1 top-1/2 -translate-y-1/2 p-1 text-zinc-500 hover:text-white" aria-label="Clear search">✕</button>
+        <div class="flex items-center gap-1.5">
+          <div class="relative flex-1 min-w-0">
+            <svg viewBox="0 0 24 24" class="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-zinc-500 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input id="session-search" type="text" role="searchbox" placeholder="Search sessions" autocomplete="off" spellcheck="false" aria-label="Search sessions" aria-controls="sidebar-tree" class="w-full bg-surface-950 border border-surface-700 rounded-lg pl-8 pr-7 py-1.5 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-emerald-500" />
+            <button id="session-search-clear" type="button" class="hidden absolute right-1 top-1/2 -translate-y-1/2 p-1 text-zinc-500 hover:text-white" aria-label="Clear search">✕</button>
+          </div>
+          <button id="collapse-repos-btn" type="button" title="Collapse all repos" aria-label="Collapse all repos" aria-pressed="false" class="shrink-0 p-1.5 rounded-md bg-surface-800 border border-surface-700 text-zinc-300 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed">
+            <svg id="collapse-repos-icon" viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m7 10 5 5 5-5"/><path d="m7 4 5 5 5-5"/></svg>
+          </button>
         </div>
       </div>
       <div id="sidebar-tree" class="flex-1 overflow-y-auto p-3 space-y-4"></div>
-      <div class="p-3 border-t border-surface-800 space-y-3 text-[11px] font-mono text-zinc-400">
-        <div class="flex items-center gap-2">
+      <div id="sidebar-foot" class="border-t border-surface-800 shrink-0">
+        <div class="px-3 pt-2 pb-2 flex items-center gap-2">
           <button id="open-ai" class="flex-1 min-w-0 px-3 py-2 rounded-lg bg-surface-850 border border-surface-700 flex items-center justify-between text-xs">
             <span class="text-zinc-200">API Keys & Models</span>
             <span id="provider-badge" class="text-emerald-400">0/3</span>
@@ -551,17 +560,24 @@
               <p id="plan-usage-detail" class="mt-1 text-zinc-500">Checking the cursor/grok plan…</p>
             </div>
           </div>
+          <button id="sidebar-foot-toggle" type="button" title="Minimize host details" aria-label="Minimize host details" aria-expanded="true" aria-controls="sidebar-foot-stats" class="shrink-0 inline-flex items-center justify-center h-9 w-9 rounded-lg bg-surface-850 border border-surface-700 text-zinc-300 hover:text-white hover:border-zinc-500">
+            <svg viewBox="0 0 24 24" class="w-4 h-4 transition-transform" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+          </button>
         </div>
-        <div class="flex justify-between"><span>Memory</span><span id="ram-stat">—</span></div>
-        <div class="h-1.5 bg-surface-800 rounded-full overflow-hidden"><div id="ram-bar" class="h-full bg-emerald-500/80" style="width:0%"></div></div>
-        <div class="flex justify-between"><span id="disk-label">Disk</span><span id="disk-stat">—</span></div>
-        <div class="flex justify-between"><span>gh</span><span id="gh-stat">—</span></div>
-        <div class="flex justify-between"><span>opencode</span><span id="opencode-stat" class="truncate max-w-[11rem]">—</span></div>
-        <div class="flex justify-between"><span>cursor/grok</span><span id="cursor-stat" class="truncate max-w-[11rem]">—</span></div>
-        <div class="flex justify-between"><span>version</span><a id="sidebar-version" href="/version" class="text-zinc-300 hover:text-emerald-400">1.3.0</a></div>
-        <div class="pt-2 border-t border-surface-800 flex items-center justify-between">
-          <span id="user-email" class="truncate min-w-0 text-zinc-300"></span>
-          <button id="logout" class="text-zinc-500 hover:text-zinc-300 shrink-0 ml-2">Sign out</button>
+        <div id="sidebar-foot-stats" class="px-3 pb-3 space-y-3 text-[11px] font-mono text-zinc-400">
+          <div class="flex justify-between"><span>Memory</span><span id="ram-stat">—</span></div>
+          <div class="h-1.5 bg-surface-800 rounded-full overflow-hidden"><div id="ram-bar" class="h-full bg-emerald-500/80" style="width:0%"></div></div>
+          <div class="flex justify-between"><span id="disk-label">Disk</span><span id="disk-stat">—</span></div>
+          <div class="flex justify-between"><span>gh</span><span id="gh-stat">—</span></div>
+          <div class="flex justify-between"><span>opencode</span><span id="opencode-stat" class="truncate max-w-[11rem]">—</span></div>
+          <div class="flex justify-between"><span>cursor/grok</span><span id="cursor-stat" class="truncate max-w-[11rem]">—</span></div>
+          <div class="flex justify-between"><span>version</span><a id="sidebar-version" href="/version" class="text-zinc-300 hover:text-emerald-400">1.3.0</a></div>
+        </div>
+        <div class="px-3 pb-3 text-[11px] font-mono text-zinc-400">
+          <div class="pt-2 border-t border-surface-800 flex items-center justify-between">
+            <span id="user-email" class="truncate min-w-0 text-zinc-300"></span>
+            <button id="logout" class="text-zinc-500 hover:text-zinc-300 shrink-0 ml-2">Sign out</button>
+          </div>
         </div>
       </div>
     </aside>
@@ -861,8 +877,66 @@
       }
     }
     const collapsedTrees = loadCollapsed();
+    const SIDEBAR_FOOT_KEY = "ca-sidebar-foot";
+    function loadSidebarFootMin() {
+      try { return localStorage.getItem(SIDEBAR_FOOT_KEY) === "min"; } catch { return false; }
+    }
+    let sidebarFootMin = loadSidebarFootMin();
     function treeKey(slug, path) {
       return path ? `${slug}\t${path}` : slug;
+    }
+    function repoTreeKeys() {
+      const keys = [];
+      for (const repo of state.repos || []) {
+        keys.push(treeKey(repo.slug, ""));
+        for (const child of repo.children || []) {
+          if (child.path) keys.push(treeKey(repo.slug, child.path));
+        }
+      }
+      return keys;
+    }
+    function reposAllCollapsed() {
+      const keys = repoTreeKeys();
+      return keys.length > 0 && keys.every((key) => collapsedTrees.has(key));
+    }
+    function paintCollapseReposBtn() {
+      const button = document.getElementById("collapse-repos-btn");
+      const icon = document.getElementById("collapse-repos-icon");
+      if (!button) return;
+      const searching = sessionQuery().length > 0;
+      const keys = repoTreeKeys();
+      const allCollapsed = reposAllCollapsed();
+      button.disabled = searching || !keys.length;
+      button.title = allCollapsed ? "Expand all repos" : "Collapse all repos";
+      button.setAttribute("aria-label", button.title);
+      button.setAttribute("aria-pressed", allCollapsed ? "true" : "false");
+      if (icon) {
+        icon.innerHTML = allCollapsed
+          ? '<path d="m7 14 5-5 5 5"/><path d="m7 20 5-5 5 5"/>'
+          : '<path d="m7 10 5 5 5-5"/><path d="m7 4 5 5 5-5"/>';
+      }
+    }
+    function toggleAllRepos() {
+      if (sessionQuery() || !repoTreeKeys().length) return;
+      if (reposAllCollapsed()) collapsedTrees.clear();
+      else for (const key of repoTreeKeys()) collapsedTrees.add(key);
+      localStorage.setItem("ca-collapsed", JSON.stringify([...collapsedTrees]));
+      renderSidebar();
+    }
+    function paintSidebarFoot() {
+      const foot = document.getElementById("sidebar-foot");
+      const toggle = document.getElementById("sidebar-foot-toggle");
+      if (!foot || !toggle) return;
+      foot.classList.toggle("foot-min", sidebarFootMin);
+      toggle.setAttribute("aria-expanded", sidebarFootMin ? "false" : "true");
+      const label = sidebarFootMin ? "Show host details" : "Minimize host details";
+      toggle.title = label;
+      toggle.setAttribute("aria-label", label);
+    }
+    function toggleSidebarFoot() {
+      sidebarFootMin = !sidebarFootMin;
+      try { localStorage.setItem(SIDEBAR_FOOT_KEY, sidebarFootMin ? "min" : "open"); } catch { /* the browser refused the write */ }
+      paintSidebarFoot();
     }
     function pathSegment(value) {
       return /^[A-Za-z0-9_.-]+$/.test(value) && value !== "." && value !== ".." && !value.includes("..");
@@ -1479,8 +1553,9 @@
         const ready = repo.clone_status === "ready";
         const badge = ready ? (node.locked ? "1/1 active" : "idle") : esc(repo.clone_status);
         const archived = node.archived_sessions || [];
-        const chevron = !searching && kids.length
-          ? `<button type="button" data-toggle-tree="${esc(key)}" title="${expanded ? "Collapse" : "Expand"}" class="p-0.5 rounded text-zinc-500 hover:text-zinc-200">${icon(expanded ? '<path d="m6 9 6 6 6-6"/>' : '<path d="m9 6 6 6-6 6"/>')}</button>`
+        const canFold = Boolean(kids.length || (node.sessions || []).length || (!nodePath && repo.clone_error));
+        const chevron = !searching && canFold
+          ? `<button type="button" data-toggle-tree="${esc(key)}" title="${expanded ? "Collapse" : "Expand"}" aria-expanded="${expanded ? "true" : "false"}" class="p-0.5 rounded text-zinc-500 hover:text-zinc-200">${icon(expanded ? '<path d="m6 9 6 6 6-6"/>' : '<path d="m9 6 6 6-6 6"/>')}</button>`
           : `<span class="inline-block w-4 shrink-0"></span>`;
         const childrenHtml = expanded ? kids.map((child) => renderNode(repo, child, nodePath, depth + 1)).join("") : "";
         if (searching && !repoHit && !live.length && !archivedMatches.length && !childrenHtml) return "";
@@ -1514,6 +1589,7 @@
         renameRedraw = false;
         restoreRename();
         positionRowMenu();
+        paintCollapseReposBtn();
         sidebarPainting = false;
       }
     }
@@ -3302,6 +3378,8 @@
       renderSidebar();
       search.focus();
     });
+    document.getElementById("collapse-repos-btn").addEventListener("click", () => toggleAllRepos());
+    document.getElementById("sidebar-foot-toggle").addEventListener("click", () => toggleSidebarFoot());
     document.getElementById("archive-search").addEventListener("input", () => {
       paintArchiveSearchClear();
       const panel = document.getElementById("repo-panel-archives");
@@ -4543,6 +4621,7 @@
       if (layerOpen("session-modal") || layerOpen("cancel-session-modal")) return;
       openCurrentRepoSession();
     }, true);
+    paintSidebarFoot();
     boot();
   </script>
 </body>

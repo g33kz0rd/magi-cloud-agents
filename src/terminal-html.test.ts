@@ -344,4 +344,10 @@ test("the page serves the html view toggle from both copies", () => {
   assert.match(web, /min="75" max="200" step="1" value="100"/);
   assert.match(web, /ca-ui-zoom/);
   assert.match(web, /--ui-zoom/);
+  assert.match(web, /id="collapse-repos-btn"/);
+  assert.match(web, /id="sidebar-foot-toggle"/);
+  assert.match(web, /id="sidebar-foot-stats"/);
+  assert.match(web, /function toggleAllRepos/);
+  assert.match(web, /function toggleSidebarFoot/);
+  assert.match(web, /ca-sidebar-foot/);
 });
