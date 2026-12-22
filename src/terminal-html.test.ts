@@ -339,4 +339,9 @@ test("the page serves the html view toggle from both copies", () => {
   assert.doesNotMatch(web, /id="archive-modal"/);
   assert.match(web, /id="repo-panel-files"/);
   assert.match(web, /id="repo-panel-archives"/);
+  assert.match(web, /id="ui-zoom-slider"/);
+  assert.match(web, /id="ui-zoom-slider-repo"/);
+  assert.match(web, /min="75" max="200" step="1" value="100"/);
+  assert.match(web, /ca-ui-zoom/);
+  assert.match(web, /--ui-zoom/);
 });

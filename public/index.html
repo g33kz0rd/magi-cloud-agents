@@ -20,16 +20,29 @@
       },
     };
   </script>
+  <script>
+    try {
+      const savedZoom = Number(localStorage.getItem("ca-ui-zoom"));
+      if (savedZoom >= 75 && savedZoom <= 200) {
+        document.documentElement.style.setProperty("--ui-zoom", String(savedZoom / 100));
+      }
+    } catch {}
+  </script>
   <style>
     ::-webkit-scrollbar { width: 6px; height: 6px; }
     ::-webkit-scrollbar-thumb { background: #2e2e36; border-radius: 3px; }
     #terminal .xterm { height: 100%; padding: 8px; touch-action: none; }
-    html, body {
-      height: var(--app-height, 100dvh);
-      max-height: var(--app-height, 100dvh);
+    :root { --ui-zoom: 1; }
+    html {
+      zoom: var(--ui-zoom, 1);
+      height: calc(var(--app-height, 100dvh) / var(--ui-zoom, 1));
+      max-height: calc(var(--app-height, 100dvh) / var(--ui-zoom, 1));
+      overflow: hidden;
     }
     body {
       box-sizing: border-box;
+      height: 100%;
+      max-height: 100%;
       padding:
         env(safe-area-inset-top)
         env(safe-area-inset-right)
@@ -38,6 +51,25 @@
       overscroll-behavior: none;
       -webkit-text-size-adjust: 100%;
       touch-action: manipulation;
+    }
+    .ui-zoom {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      min-width: 0;
+    }
+    .ui-zoom-slider {
+      width: 5.75rem;
+      accent-color: #34d399;
+      cursor: pointer;
+    }
+    .ui-zoom-value {
+      min-width: 2.6rem;
+      font-family: "JetBrains Mono", ui-monospace, monospace;
+      font-size: 11px;
+      font-variant-numeric: tabular-nums;
+      color: #a1a1aa;
+      text-align: right;
     }
     .nav-backdrop { display: none; }
     .xterm-helper-textarea { font-size: 16px !important; }
@@ -291,6 +323,7 @@
       #nav-close {
         min-height: 2.25rem;
       }
+      .ui-zoom-slider { width: 4.75rem; min-height: 2.25rem; }
       #keyboard-btn.is-on {
         color: #6ee7b7;
         background: rgba(16, 185, 129, 0.15);
@@ -535,8 +568,8 @@
 
     <main class="flex-1 flex flex-col min-w-0 min-h-0 w-full">
       <div id="session-pane" class="flex-1 flex flex-col min-w-0 min-h-0 w-full">
-      <header class="relative z-20 px-3 py-2 border-b border-surface-800 flex flex-col gap-2 md:min-h-14 md:px-5 md:py-2 md:flex-row md:items-center md:justify-between md:gap-3">
-        <div class="min-w-0 md:flex-1 flex flex-wrap md:flex-nowrap items-center gap-x-2 gap-y-1">
+      <header class="relative z-20 px-3 py-2 border-b border-surface-800 flex flex-col gap-2 md:min-h-14 md:px-5 md:py-2 md:flex-row md:flex-wrap md:items-center md:justify-between md:gap-3">
+        <div class="min-w-0 md:flex-1 flex flex-wrap items-center gap-x-2 gap-y-1">
           <button id="nav-toggle" type="button" class="md:hidden shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-surface-800 border border-surface-700 text-xs text-zinc-200" aria-expanded="false" aria-controls="sidebar">
             <svg viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
             Sessions
@@ -549,7 +582,7 @@
           <button id="repo-badge" type="button" title="Repository information" class="hidden max-w-full md:max-w-[14rem] truncate text-[11px] font-mono px-2 py-0.5 rounded bg-surface-800 text-zinc-400 border border-surface-700 hover:text-white hover:border-zinc-500"></button>
           <span id="cli-badge" class="hidden shrink-0 text-[11px] font-mono px-2 py-0.5 rounded border"></span>
         </div>
-        <div id="session-actions" class="flex flex-wrap md:flex-nowrap items-center gap-2 min-w-0">
+        <div id="session-actions" class="flex flex-wrap items-center justify-end gap-2 min-w-0 md:ml-auto">
           <select id="model-select" class="min-w-0 flex-1 md:flex-none md:max-w-[16rem] bg-surface-900 border border-surface-700 rounded-md text-xs font-mono text-emerald-400 px-2 py-1"></select>
           <button id="archive-btn" title="Archive session" class="hidden shrink-0 p-1.5 rounded-md bg-surface-800 border border-surface-700 text-zinc-300 hover:text-white" type="button"><svg viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7h18M5 7v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V7M9 11h6"/></svg></button>
           <button id="archive-inactive-btn" title="Archive all inactive sessions" aria-label="Archive all inactive sessions" class="shrink-0 p-1.5 rounded-md bg-surface-800 border border-surface-700 text-zinc-300 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed" type="button"><svg viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 4h16v3H4z"/><path d="M6 7v3h12V7"/><path d="M3 12h18v3H3z"/><path d="M5 15v5a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-5"/><path d="M10 18h4"/></svg></button>
@@ -563,6 +596,10 @@
             </div>
           </div>
           <button id="new-session-btn" type="button" title="New session (Ctrl+Alt+N). Ctrl+Alt+S uses the selected session's repo." aria-keyshortcuts="Control+Alt+N" class="shrink-0 px-3 py-1.5 text-xs rounded-md bg-emerald-600 hover:bg-emerald-500 text-white whitespace-nowrap"><span class="sm:hidden">New</span><span class="hidden sm:inline">New Session</span></button>
+          <label class="ui-zoom shrink-0 ml-auto" title="Scale the interface and console">
+            <input id="ui-zoom-slider" class="ui-zoom-slider" type="range" min="75" max="200" step="1" value="100" aria-label="UI zoom" aria-valuemin="75" aria-valuemax="200" aria-valuenow="100" />
+            <span id="ui-zoom-value" class="ui-zoom-value">100%</span>
+          </label>
         </div>
       </header>
       <div class="hidden md:flex px-5 py-2 border-b border-surface-800 items-center justify-end text-xs">
@@ -610,7 +647,7 @@
       </div>
       </div>
       <div id="repo-info-page" class="hidden flex-1 flex flex-col min-w-0 min-h-0 w-full bg-surface-950">
-        <header class="relative z-20 px-3 py-2 border-b border-surface-800 flex items-center gap-2 md:min-h-14 md:px-5">
+        <header class="relative z-20 px-3 py-2 border-b border-surface-800 flex flex-wrap items-center gap-2 md:min-h-14 md:px-5">
           <button id="repo-nav-toggle" type="button" class="md:hidden shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-surface-800 border border-surface-700 text-xs text-zinc-200" aria-expanded="false" aria-controls="sidebar">
             <svg viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
             Sessions
@@ -626,6 +663,10 @@
           </div>
           <a id="repo-github" href="https://github.com" target="_blank" rel="noopener noreferrer" class="hidden md:inline-flex shrink-0 px-3 py-1.5 text-xs rounded-md bg-emerald-600 hover:bg-emerald-500 text-white">Open on GitHub</a>
           <button id="repo-info-close" type="button" class="shrink-0 px-3 py-1.5 text-xs rounded-md bg-surface-800 border border-surface-700 text-zinc-200 hover:text-white" aria-label="Close repository details">Close</button>
+          <label class="ui-zoom shrink-0 ml-auto" title="Scale the interface and console">
+            <input id="ui-zoom-slider-repo" class="ui-zoom-slider" type="range" min="75" max="200" step="1" value="100" aria-label="UI zoom" aria-valuemin="75" aria-valuemax="200" aria-valuenow="100" />
+            <span class="ui-zoom-value">100%</span>
+          </label>
         </header>
         <div id="repo-info-body" class="flex-1 min-h-0 overflow-y-auto p-3 md:p-6">
           <div class="w-full space-y-6">
@@ -2315,6 +2356,55 @@
       syncViewport();
       fitTerminalSoon();
     }
+    const UI_ZOOM_MIN = 75;
+    const UI_ZOOM_MAX = 200;
+    const UI_ZOOM_DEFAULT = 100;
+    const UI_ZOOM_KEY = "ca-ui-zoom";
+    function clampUiZoom(value) {
+      const next = Math.round(Number(value));
+      if (!Number.isFinite(next)) return UI_ZOOM_DEFAULT;
+      return Math.min(UI_ZOOM_MAX, Math.max(UI_ZOOM_MIN, next));
+    }
+    function readUiZoom() {
+      try {
+        return clampUiZoom(localStorage.getItem(UI_ZOOM_KEY) || UI_ZOOM_DEFAULT);
+      } catch {
+        return UI_ZOOM_DEFAULT;
+      }
+    }
+    let uiZoom = readUiZoom();
+    function paintUiZoom() {
+      document.querySelectorAll(".ui-zoom-slider").forEach((slider) => {
+        if (slider.value !== String(uiZoom)) slider.value = String(uiZoom);
+        slider.setAttribute("aria-valuenow", String(uiZoom));
+      });
+      document.querySelectorAll(".ui-zoom-value").forEach((label) => {
+        label.textContent = `${uiZoom}%`;
+      });
+    }
+    function applyUiZoom(value, persist) {
+      uiZoom = clampUiZoom(value);
+      document.documentElement.style.setProperty("--ui-zoom", String(uiZoom / 100));
+      paintUiZoom();
+      if (persist) {
+        try { localStorage.setItem(UI_ZOOM_KEY, String(uiZoom)); } catch { /* the browser refused the write */ }
+      }
+      fittedBox = { w: 0, h: 0 };
+      lastPtyCols = 0;
+      lastPtyRows = 0;
+      syncViewport();
+      if (term && term.rows > 0) term.refresh(0, term.rows - 1);
+      if (htmlViewActive()) fitHtmlScreen();
+      else fitTerminalSoon();
+    }
+    function bindUiZoom() {
+      paintUiZoom();
+      document.querySelectorAll(".ui-zoom-slider").forEach((slider) => {
+        slider.addEventListener("input", () => applyUiZoom(slider.value, true));
+        slider.addEventListener("dblclick", () => applyUiZoom(UI_ZOOM_DEFAULT, true));
+      });
+      applyUiZoom(uiZoom, false);
+    }
     function phoneLayout() {
       return window.matchMedia("(max-width: 767px)").matches;
     }
@@ -2990,6 +3080,7 @@
       }
     });
     document.getElementById("logout").addEventListener("click", async () => { await api("/auth/logout", { method: "POST", body: {} }); location.href = "/"; });
+    bindUiZoom();
     syncViewport();
     setNav(false);
     window.addEventListener("resize", syncViewport);
