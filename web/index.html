@@ -58,6 +58,10 @@
       gap: 0.4rem;
       min-width: 0;
     }
+    .ui-zoom-spacer {
+      display: inline-block;
+      flex: 0 0 auto;
+    }
     .ui-zoom-slider {
       width: 5.75rem;
       accent-color: #34d399;
@@ -2449,6 +2453,7 @@
       }
     }
     let uiZoom = readUiZoom();
+    let uiZoomHold = null;
     function paintUiZoom() {
       document.querySelectorAll(".ui-zoom-slider").forEach((slider) => {
         if (slider.value !== String(uiZoom)) slider.value = String(uiZoom);
@@ -2458,10 +2463,54 @@
         label.textContent = `${uiZoom}%`;
       });
     }
+    function paintUiZoomHold() {
+      if (!uiZoomHold) return;
+      const label = uiZoomHold.label;
+      const zoom = uiZoom / 100;
+      label.style.position = "fixed";
+      label.style.left = `${uiZoomHold.x}px`;
+      label.style.top = `${uiZoomHold.y}px`;
+      label.style.width = `${uiZoomHold.w}px`;
+      label.style.height = `${uiZoomHold.h}px`;
+      label.style.margin = "0";
+      label.style.zIndex = "80";
+      label.style.zoom = String(1 / zoom);
+    }
+    function pinUiZoomControl(label) {
+      if (!label || uiZoomHold?.label === label) return;
+      releaseUiZoomControl();
+      const rect = label.getBoundingClientRect();
+      const zoom = uiZoom / 100;
+      const spacer = document.createElement("span");
+      spacer.className = "ui-zoom-spacer shrink-0 ml-auto";
+      spacer.style.width = `${rect.width / zoom}px`;
+      spacer.style.height = `${rect.height / zoom}px`;
+      spacer.setAttribute("aria-hidden", "true");
+      label.after(spacer);
+      label.classList.add("is-dragging");
+      uiZoomHold = { label, spacer, x: rect.x, y: rect.y, w: rect.width, h: rect.height };
+      paintUiZoomHold();
+    }
+    function releaseUiZoomControl() {
+      if (!uiZoomHold) return;
+      const { label, spacer } = uiZoomHold;
+      label.classList.remove("is-dragging");
+      label.style.position = "";
+      label.style.left = "";
+      label.style.top = "";
+      label.style.width = "";
+      label.style.height = "";
+      label.style.margin = "";
+      label.style.zIndex = "";
+      label.style.zoom = "";
+      spacer.remove();
+      uiZoomHold = null;
+    }
     function applyUiZoom(value, persist) {
       uiZoom = clampUiZoom(value);
       document.documentElement.style.setProperty("--ui-zoom", String(uiZoom / 100));
       paintUiZoom();
+      paintUiZoomHold();
       if (persist) {
         try { localStorage.setItem(UI_ZOOM_KEY, String(uiZoom)); } catch { /* the browser refused the write */ }
       }
@@ -2476,9 +2525,15 @@
     function bindUiZoom() {
       paintUiZoom();
       document.querySelectorAll(".ui-zoom-slider").forEach((slider) => {
+        slider.addEventListener("pointerdown", (event) => {
+          if (event.button !== 0) return;
+          pinUiZoomControl(slider.closest(".ui-zoom"));
+        });
         slider.addEventListener("input", () => applyUiZoom(slider.value, true));
         slider.addEventListener("dblclick", () => applyUiZoom(UI_ZOOM_DEFAULT, true));
       });
+      window.addEventListener("pointerup", releaseUiZoomControl);
+      window.addEventListener("pointercancel", releaseUiZoomControl);
       applyUiZoom(uiZoom, false);
     }
     function phoneLayout() {
