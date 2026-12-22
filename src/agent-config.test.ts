@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { AGENT_RULES, DEFAULT_BRANCH_RULE, PULL_BEFORE_WORK_RULE, ensureAgentConfigs } from "./agent-config.js";
+import { AGENT_RULES, DEFAULT_BRANCH_RULE, PULL_BEFORE_WORK_RULE, ensureAgentConfigs, withSidebarDefaultClosed } from "./agent-config.js";
 
 test("ensureAgentConfigs writes the pull-before-work rule for every grok and OpenCode session", () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "agent-config-"));
@@ -34,6 +34,32 @@ test("ensureAgentConfigs writes the pull-before-work rule for every grok and Ope
     };
     assert.deepEqual(parsed.instructions, ["/keep/me.md", agentsPath]);
     assert.equal(parsed.model, "keep");
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("ensureAgentConfigs starts Grok with the session sidebar closed", () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "agent-config-"));
+  try {
+    const grokHome = path.join(home, ".grok");
+    fs.mkdirSync(grokHome, { recursive: true });
+    fs.writeFileSync(
+      path.join(grokHome, "config.toml"),
+      `[cli]\nchannel = "unified"\n\n[mcp_servers.playwright]\nenabled = true\n`,
+    );
+
+    ensureAgentConfigs(home);
+
+    const written = fs.readFileSync(path.join(grokHome, "config.toml"), "utf8");
+    assert.match(written, /\[cli\]\nchannel = "unified"/);
+    assert.match(written, /\[mcp_servers\.playwright\]\nenabled = true/);
+    assert.match(written, /\[ui\]\nsidebar_default_open = false/);
+    assert.equal(withSidebarDefaultClosed(written), written);
+    assert.equal(
+      withSidebarDefaultClosed(`[ui]\nsidebar_default_open = true\ntheme = "dark"\n`),
+      `[ui]\nsidebar_default_open = false\ntheme = "dark"\n`,
+    );
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }
