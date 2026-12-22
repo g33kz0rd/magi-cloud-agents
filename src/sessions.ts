@@ -458,15 +458,20 @@ export async function archiveSession(id: string): Promise<ReturnType<typeof publ
   return publicSession(requireSession(id));
 }
 
-/** Finished, suspended, and failed sessions. Working and waiting sessions stay live. */
+/** Waiting, finished, suspended, and failed sessions. Working sessions stay live. */
 export function isInactiveSessionState(state: string): boolean {
-  return state === "finished" || state === "suspended" || state === "error";
+  return state === "waiting" || state === "finished" || state === "suspended" || state === "error";
 }
 
-export async function archiveInactiveSessions(): Promise<{ archived: number; session_ids: string[] }> {
+export async function archiveInactiveSessions(repoKey: string): Promise<{ archived: number; session_ids: string[] }> {
+  const key = String(repoKey || "").trim();
+  if (!key) throw new HttpError(400, "repo is required");
+  const repo = findRepo(key);
   const rows = db()
-    .prepare("SELECT * FROM agent_sessions WHERE state IN ('finished', 'suspended', 'error') ORDER BY updated_at")
-    .all() as SessionRow[];
+    .prepare(
+      "SELECT * FROM agent_sessions WHERE repo_id = ? AND state IN ('waiting', 'finished', 'suspended', 'error') ORDER BY updated_at",
+    )
+    .all(repo.id) as SessionRow[];
   const session_ids: string[] = [];
   for (const row of rows) {
     await archiveSession(row.id);

@@ -6,6 +6,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { setConfig } from "./context.js";
 import { openDb } from "./db.js";
+import { HttpError } from "./errors.js";
 import { archiveInactiveSessions, isInactiveSessionState } from "./sessions.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -34,15 +35,15 @@ function seed() {
   const file = path.join(dataDir, "cloud-agent.db");
   const database = openDb(file);
   const now = new Date().toISOString();
-  database
-    .prepare(
-      `INSERT INTO repos (id, slug, owner, name, local_path, prod_url, clone_status, created_at, updated_at)
-       VALUES ('repo_1', 'demo', 'g33kz0rd', 'demo', '/tmp/demo', '', 'ready', ?, ?)`,
-    )
-    .run(now, now);
+  const insertRepo = database.prepare(
+    `INSERT INTO repos (id, slug, owner, name, local_path, prod_url, clone_status, created_at, updated_at)
+     VALUES (?, ?, 'g33kz0rd', ?, ?, '', 'ready', ?, ?)`,
+  );
+  insertRepo.run("repo_1", "g33kz0rd/demo", "demo", "/tmp/demo", now, now);
+  insertRepo.run("repo_2", "g33kz0rd/other", "other", "/tmp/other", now, now);
   const insert = database.prepare(
     `INSERT INTO agent_sessions (id, repo_id, branch, agent_cli, model, state, tmux_name, title, created_at, updated_at)
-     VALUES (?, 'repo_1', 'master', 'cursor-cli', 'grok-4.7', ?, ?, ?, ?, ?)`,
+     VALUES (?, ?, 'master', 'cursor-cli', 'grok-4.7', ?, ?, ?, ?, ?)`,
   );
   for (const [id, state] of [
     ["sess_working", "working"],
@@ -52,8 +53,10 @@ function seed() {
     ["sess_error", "error"],
     ["sess_archived", "archived"],
   ] as const) {
-    insert.run(id, state, id, id, now, now);
+    insert.run(id, "repo_1", state, id, id, now, now);
   }
+  insert.run("sess_other_waiting", "repo_2", "waiting", "sess_other_waiting", "other waiting", now, now);
+  insert.run("sess_other_working", "repo_2", "working", "sess_other_working", "other working", now, now);
   return { dataDir, database };
 }
 
@@ -62,21 +65,26 @@ function cleanup(dataDir: string, database: { close: () => void }) {
   fs.rmSync(dataDir, { recursive: true, force: true });
 }
 
-test("inactive sessions are finished, suspended, or failed", () => {
+test("inactive sessions are waiting, finished, suspended, or failed", () => {
+  assert.equal(isInactiveSessionState("waiting"), true);
   assert.equal(isInactiveSessionState("finished"), true);
   assert.equal(isInactiveSessionState("suspended"), true);
   assert.equal(isInactiveSessionState("error"), true);
   assert.equal(isInactiveSessionState("working"), false);
-  assert.equal(isInactiveSessionState("waiting"), false);
   assert.equal(isInactiveSessionState("archived"), false);
 });
 
-test("archive inactive leaves working, waiting, and already archived sessions", async () => {
+test("archive inactive stays in one repo and includes waiting sessions", async () => {
   const { dataDir, database } = seed();
   try {
-    const result = await archiveInactiveSessions();
-    assert.equal(result.archived, 3);
-    assert.deepEqual(result.session_ids.sort(), ["sess_error", "sess_finished", "sess_suspended"]);
+    await assert.rejects(() => archiveInactiveSessions(""), (err: unknown) => {
+      assert.ok(err instanceof HttpError);
+      assert.equal(err.status, 400);
+      return true;
+    });
+    const result = await archiveInactiveSessions("g33kz0rd/demo");
+    assert.equal(result.archived, 4);
+    assert.deepEqual(result.session_ids.sort(), ["sess_error", "sess_finished", "sess_suspended", "sess_waiting"]);
     const states = Object.fromEntries(
       (database.prepare("SELECT id, state FROM agent_sessions").all() as Array<{ id: string; state: string }>).map((row) => [
         row.id,
@@ -84,12 +92,14 @@ test("archive inactive leaves working, waiting, and already archived sessions", 
       ]),
     );
     assert.equal(states.sess_working, "working");
-    assert.equal(states.sess_waiting, "waiting");
+    assert.equal(states.sess_waiting, "archived");
     assert.equal(states.sess_finished, "archived");
     assert.equal(states.sess_suspended, "archived");
     assert.equal(states.sess_error, "archived");
     assert.equal(states.sess_archived, "archived");
-    const again = await archiveInactiveSessions();
+    assert.equal(states.sess_other_waiting, "waiting");
+    assert.equal(states.sess_other_working, "working");
+    const again = await archiveInactiveSessions("g33kz0rd/demo");
     assert.equal(again.archived, 0);
   } finally {
     cleanup(dataDir, database);
@@ -101,8 +111,10 @@ test("both ui pages place archive-all between archive and new session", () => {
   const pub = fs.readFileSync(path.join(root, "public", "index.html"), "utf8");
   assert.equal(web, pub);
   assert.match(web, /id="archive-inactive-btn"/);
-  assert.match(web, /Archive all inactive sessions/);
+  assert.match(web, /archive inactive sessions in \$\{name\}/);
   assert.match(web, /\/api\/sessions\/archive-inactive/);
+  assert.match(web, /body: \{ repo: slug \}/);
+  assert.match(web, /session\.state === "waiting"/);
   const archiveAt = web.indexOf('id="archive-btn"');
   const inactiveAt = web.indexOf('id="archive-inactive-btn"');
   const nextAt = web.indexOf('id="new-session-btn"');

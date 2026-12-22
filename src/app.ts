@@ -388,7 +388,8 @@ export async function buildApp() {
 
   app.post("/api/sessions/archive-inactive", async (request, reply) => {
     try {
-      return await archiveInactiveSessions();
+      const body = (request.body ?? {}) as { repo?: string };
+      return await archiveInactiveSessions(String(body.repo || ""));
     } catch (err) {
       sendError(reply, err, request.log);
     }

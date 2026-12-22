@@ -605,7 +605,7 @@
         <div id="session-actions" class="flex flex-wrap items-center justify-end gap-2 min-w-0 md:ml-auto">
           <select id="model-select" class="min-w-0 flex-1 md:flex-none md:max-w-[16rem] bg-surface-900 border border-surface-700 rounded-md text-xs font-mono text-emerald-400 px-2 py-1"></select>
           <button id="archive-btn" title="Archive session" class="hidden shrink-0 p-1.5 rounded-md bg-surface-800 border border-surface-700 text-zinc-300 hover:text-white" type="button"><svg viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7h18M5 7v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V7M9 11h6"/></svg></button>
-          <button id="archive-inactive-btn" title="Archive all inactive sessions" aria-label="Archive all inactive sessions" class="shrink-0 p-1.5 rounded-md bg-surface-800 border border-surface-700 text-zinc-300 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed" type="button"><svg viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 4h16v3H4z"/><path d="M6 7v3h12V7"/><path d="M3 12h18v3H3z"/><path d="M5 15v5a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-5"/><path d="M10 18h4"/></svg></button>
+          <button id="archive-inactive-btn" title="archive inactive sessions" aria-label="archive inactive sessions" class="shrink-0 p-1.5 rounded-md bg-surface-800 border border-surface-700 text-zinc-300 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed" type="button"><svg viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 4h16v3H4z"/><path d="M6 7v3h12V7"/><path d="M3 12h18v3H3z"/><path d="M5 15v5a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-5"/><path d="M10 18h4"/></svg></button>
           <div id="session-menu-wrap" class="relative hidden shrink-0">
             <button id="session-menu" type="button" class="inline-flex items-center justify-center p-1.5 rounded-md bg-surface-800 border border-surface-700 text-zinc-300 hover:text-white" aria-label="Session actions" aria-haspopup="menu" aria-expanded="false" aria-controls="session-menu-pop">
               <svg viewBox="0 0 24 24" class="w-4 h-4" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/></svg>
@@ -1251,15 +1251,36 @@
     function active() {
       return sessions().find((session) => session.session_id === state.activeId) || null;
     }
+    function repoDisplayName(repo) {
+      const slug = String(repo?.slug || repo?.name || "");
+      return slug.split("/").pop() || slug;
+    }
+    function archiveRepoContext() {
+      const current = active();
+      if (current?.repo?.slug) {
+        return state.repos.find((repo) => repo.slug === current.repo.slug) || current.repo;
+      }
+      if (repoInfoVisible()) {
+        const slug = repoInfoTarget().slug;
+        if (slug) return state.repos.find((repo) => repo.slug === slug) || null;
+      }
+      return null;
+    }
     function inactiveSessions() {
-      return sessions().filter((session) => session.state === "finished" || session.state === "suspended" || session.state === "error");
+      const repo = archiveRepoContext();
+      if (!repo?.slug) return [];
+      return sessions().filter((session) => session.repo.slug === repo.slug && (session.state === "waiting" || session.state === "finished" || session.state === "suspended" || session.state === "error"));
     }
     function paintArchiveInactive() {
       const button = document.getElementById("archive-inactive-btn");
       if (!button) return;
+      const repo = archiveRepoContext();
+      const name = repoDisplayName(repo);
       const count = inactiveSessions().length;
-      button.disabled = count === 0;
-      button.title = count === 0 ? "No inactive sessions to archive" : `Archive all inactive sessions (${count})`;
+      button.disabled = !repo || count === 0;
+      const title = name ? `archive inactive sessions in ${name}` : "archive inactive sessions";
+      button.title = title;
+      button.setAttribute("aria-label", title);
     }
     function defaultAgent() {
       return state.providers?.default_agent === "opencode" ? "opencode" : "cursor-cli";
@@ -3555,25 +3576,27 @@
       } catch (err) { toast(err.message, { sticky: true }); }
     });
     document.getElementById("archive-inactive-btn").addEventListener("click", async () => {
+      const repo = archiveRepoContext();
       const list = inactiveSessions();
-      if (!list.length) {
+      if (!repo?.slug || !list.length) {
         toast("No inactive sessions to archive.");
         return;
       }
+      const name = repoDisplayName(repo);
       const label = list.length === 1 ? "1 inactive session" : `${list.length} inactive sessions`;
-      if (!window.confirm(`Archive ${label}? Working and waiting sessions stay.`)) return;
+      if (!window.confirm(`Archive ${label} in ${name}? Working sessions stay.`)) return;
       const current = active();
       const archiveActive = Boolean(current && list.some((session) => session.session_id === current.session_id));
-      const slug = current?.repo?.slug || "";
+      const slug = repo.slug;
       try {
-        const result = await api("/api/sessions/archive-inactive", { method: "POST", body: {} });
+        const result = await api("/api/sessions/archive-inactive", { method: "POST", body: { repo: slug } });
         if (archiveActive) {
           localStorage.removeItem("ca-session");
           detachView();
           writeRoute(slug, "", true);
         }
         const archived = Number(result?.archived) || 0;
-        toast(archived === 1 ? "Archived 1 inactive session." : `Archived ${archived} inactive sessions.`);
+        toast(archived === 1 ? `Archived 1 inactive session in ${name}.` : `Archived ${archived} inactive sessions in ${name}.`);
         await refresh();
       } catch (err) { toast(err.message, { sticky: true }); }
     });
