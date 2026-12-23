@@ -325,6 +325,8 @@ test("the page serves the html view toggle from both copies", () => {
   assert.match(web, /200×64/);
   assert.match(web, /id="repo-info-page"/);
   assert.match(web, /id="repo-info-close"/);
+  assert.match(web, /id="repo-new-session"/);
+  assert.match(web, /function openRepoPageSession/);
   assert.match(web, /id="session-pane"/);
   const repoBody = web.match(/id="repo-info-body"[\s\S]*?id="repo-info-sessions"/)?.[0] || "";
   assert.match(repoBody, /class="w-full space-y-6"/);

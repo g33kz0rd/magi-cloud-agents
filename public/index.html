@@ -672,7 +672,7 @@
             <svg viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
             Sessions
           </button>
-          <div class="min-w-0 flex-1">
+          <div class="min-w-[10rem] flex-1">
             <div class="flex items-center gap-2 min-w-0">
               <h2 id="repo-info-title" class="text-sm font-semibold text-white truncate">Repository</h2>
               <button id="repo-sync" type="button" title="Stash changes and pull latest from main or master" class="p-1 rounded text-zinc-400 hover:bg-surface-800 hover:text-emerald-300 disabled:opacity-30">
@@ -681,7 +681,8 @@
             </div>
             <p id="repo-info-meta" class="text-[11px] font-mono text-zinc-500 truncate"></p>
           </div>
-          <a id="repo-github" href="https://github.com" target="_blank" rel="noopener noreferrer" class="hidden md:inline-flex shrink-0 px-3 py-1.5 text-xs rounded-md bg-emerald-600 hover:bg-emerald-500 text-white">Open on GitHub</a>
+          <button id="repo-new-session" type="button" title="New session" class="shrink-0 px-3 py-1.5 text-xs rounded-md bg-emerald-600 hover:bg-emerald-500 text-white whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed disabled:pointer-events-none"><span class="sm:hidden">New</span><span class="hidden sm:inline">New Session</span></button>
+          <a id="repo-github" href="https://github.com" target="_blank" rel="noopener noreferrer" class="hidden md:inline-flex shrink-0 px-3 py-1.5 text-xs rounded-md bg-surface-800 border border-surface-700 text-zinc-200 hover:text-white">Open on GitHub</a>
           <button id="repo-info-close" type="button" class="shrink-0 px-3 py-1.5 text-xs rounded-md bg-surface-800 border border-surface-700 text-zinc-200 hover:text-white" aria-label="Close repository details">Close</button>
           <label class="ui-zoom shrink-0 ml-auto" title="Scale the interface and console">
             <input id="ui-zoom-slider-repo" class="ui-zoom-slider" type="range" min="75" max="200" step="1" value="100" aria-label="UI zoom" aria-valuemin="75" aria-valuemax="200" aria-valuenow="100" />
@@ -706,7 +707,7 @@
                     <span id="repo-archives-label">Archived sessions</span>
                   </button>
                 </div>
-                <a id="repo-github-compact" href="https://github.com" target="_blank" rel="noopener noreferrer" class="md:hidden inline-flex items-center px-2.5 py-1.5 text-xs rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white">Open on GitHub</a>
+                <a id="repo-github-compact" href="https://github.com" target="_blank" rel="noopener noreferrer" class="md:hidden inline-flex items-center px-2.5 py-1.5 text-xs rounded-lg bg-surface-800 border border-surface-700 text-zinc-200 hover:text-white">Open on GitHub</a>
               </div>
               <div id="repo-panel-sessions" role="tabpanel" aria-labelledby="repo-tab-sessions">
                 <div id="repo-info-sessions" class="space-y-2"></div>
@@ -4093,6 +4094,7 @@
       filesButton.dataset.path = path || "";
       paintRepoFilesLabel(repo.slug);
       syncButton.disabled = repo.clone_status !== "ready" || syncing.has(treeKey(repo.slug, path || ""));
+      paintRepoNewSession(repo);
       const githubHref = `https://github.com/${repo.slug.split("/").map((part) => encodeURIComponent(part)).join("/")}`;
       const github = document.getElementById("repo-github");
       const githubCompact = document.getElementById("repo-github-compact");
@@ -4145,6 +4147,27 @@
         facts.innerHTML = [...base, fact("Git", err.message)].join("");
       }
     }
+    function paintRepoNewSession(repo) {
+      const button = document.getElementById("repo-new-session");
+      if (!button) return;
+      const ready = repo?.clone_status === "ready";
+      button.disabled = !ready;
+      button.title = ready ? "New session" : "This repository is not ready for a new session.";
+    }
+    function openRepoPageSession() {
+      const target = repoInfoTarget();
+      if (!target.slug) return;
+      const repo = state.repos.find((item) => item.slug === target.slug);
+      const child = target.path ? (repo?.children || []).some((item) => item.path === target.path) : true;
+      if (!repo || repo.clone_status !== "ready" || !child) {
+        toast("This repository is not ready for a new session.", { sticky: true });
+        return;
+      }
+      openSessionModal(repo.slug, target.path);
+    }
+    document.getElementById("repo-new-session").addEventListener("click", () => {
+      openRepoPageSession();
+    });
     document.getElementById("repo-info-close").addEventListener("click", () => {
       closeRepoInfo().catch((err) => toast(err.message, { sticky: true }));
     });
@@ -4241,6 +4264,7 @@
         const repo = state.repos.find((item) => item.slug === slug);
         const node = repo ? repoNode(repo, path) : null;
         if (node) paintRepoSessions(node);
+        if (repo) paintRepoNewSession(repo);
         if (repoInfoTab === "archives" && slug) paintRepoArchives(slug, path);
       }
       paintRenameSurfaces();
