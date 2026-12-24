@@ -52,3 +52,14 @@ export function paneAtPrompt(text: string): boolean {
   if (!box || composerBusy(footer, status)) return false;
   return /worked for/i.test(status) || FOOTER_DRAFT.test(footer) || FOOTER_DONE.test(footer);
 }
+
+/**
+ * The live question card, not an earlier answered card still in scrollback.
+ * Grok draws "Type your answer here" on the free-text row, and the status
+ * line reads "Ask: Waiting for answers" while the turn is blocked on you.
+ */
+export function paneAsksQuestion(text: string): boolean {
+  const lines = text.replace(/\r/g, "").split("\n");
+  const visible = lines.slice(-48).join("\n");
+  return /type your answer here/i.test(visible) || /ask:\s*waiting for answers/i.test(visible);
+}

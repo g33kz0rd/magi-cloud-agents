@@ -357,4 +357,11 @@ test("the page serves the html view toggle from both copies", () => {
   assert.match(web, /function toggleAllRepos/);
   assert.match(web, /function toggleSidebarFoot/);
   assert.match(web, /ca-sidebar-foot/);
+  assert.match(web, /function playAskSound/);
+  assert.match(web, /function noteAskingSessions/);
+  assert.match(web, /function alertSessionQuestion/);
+  assert.match(web, /needs your answer to continue/);
+  assert.match(web, /asked a question and needs your answer to continue/);
+  assert.match(web, /session\.asking/);
+  assert.match(web, /Notification\.requestPermission/);
 });

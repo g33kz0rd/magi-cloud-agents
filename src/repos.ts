@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { paneAsksQuestion } from "./activity.js";
 import { parseRepo, validHttpUrl, validRepoName } from "./classify.js";
 import { config } from "./context.js";
 import { db } from "./db.js";
@@ -32,6 +33,12 @@ interface SessionSummary {
   queued: number;
   workdir: string;
   updated_at: string;
+  last_agent_message: string;
+}
+
+function publicSummary(session: SessionSummary) {
+  const { last_agent_message, ...rest } = session;
+  return { ...rest, asking: paneAsksQuestion(last_agent_message || "") };
 }
 
 const nestedCache = new Map<string, { at: number; paths: string[] }>();
@@ -319,8 +326,8 @@ function sessionBucket(sessions: SessionSummary[], workdir: string) {
   const mine = sessions.filter((session) => (session.workdir || "") === workdir);
   const active = mine.find((session) => session.state === "working") || null;
   return {
-    sessions: mine.filter((session) => session.state !== "archived"),
-    archived_sessions: mine.filter((session) => session.state === "archived"),
+    sessions: mine.filter((session) => session.state !== "archived").map(publicSummary),
+    archived_sessions: mine.filter((session) => session.state === "archived").map(publicSummary),
     active_session_id: active?.session_id || null,
     locked: Boolean(active),
   };
@@ -329,7 +336,7 @@ function sessionBucket(sessions: SessionSummary[], workdir: string) {
 export function publicRepo(row: RepoRow) {
   const sessions = db()
     .prepare(
-      `SELECT id AS session_id, branch, agent_cli, model, state, title, queued, workdir, updated_at
+      `SELECT id AS session_id, branch, agent_cli, model, state, title, queued, workdir, updated_at, last_agent_message
        FROM agent_sessions WHERE repo_id = ? ORDER BY created_at DESC`,
     )
     .all(row.id) as SessionSummary[];

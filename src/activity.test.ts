@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { paneAtPrompt, paneLooksBusy } from "./activity.js";
+import { paneAsksQuestion, paneAtPrompt, paneLooksBusy } from "./activity.js";
 import { parsePaneStatus } from "./tmux.js";
 
 const idleThinkingFooter = `
@@ -86,6 +86,29 @@ test("a spinner stays work when blank rows separate it from the box", () => {
 
 test("an interrupt footer means the agent is working", () => {
   assert.equal(paneLooksBusy("esc to interrupt\n"), true);
+});
+
+const questionCard = `
+Ask: Waiting for answers
+
+  How should the next cycle start?
+  1  After the current cycle
+  2  Publish the list now
+  z  Type your answer here
+
+  ↑↓:move  │  Enter:select  │  Shift+X:dismiss
+`;
+
+test("a live question card means the session needs an answer", () => {
+  assert.equal(paneAsksQuestion(questionCard), true);
+  assert.equal(paneAsksQuestion("Ask: Waiting for answers\n"), true);
+  assert.equal(paneAsksQuestion(idleThinkingFooter), false);
+  assert.equal(paneAsksQuestion(working), false);
+});
+
+test("an answered question left in scrollback is not a live ask", () => {
+  const stale = `${questionCard}\n${"later output\n".repeat(60)}${idleThinkingFooter}`;
+  assert.equal(paneAsksQuestion(stale), false);
 });
 
 test("a live pane keeps its pid when the exit status is empty", () => {

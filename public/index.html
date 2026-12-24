@@ -1128,6 +1128,72 @@
       toastTimer = options.sticky === true ? null : setTimeout(hideToast, 4000);
     }
     document.getElementById("toast-close").addEventListener("click", hideToast);
+    const askingSeen = new Set();
+    let askAudio = null;
+    function unlockAskAlerts() {
+      try {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (Ctx && !askAudio) askAudio = new Ctx();
+        if (askAudio && askAudio.state === "suspended") askAudio.resume().catch(() => {});
+      } catch {}
+      try {
+        if (window.Notification && Notification.permission === "default") Notification.requestPermission().catch(() => {});
+      } catch {}
+    }
+    function playAskSound() {
+      try {
+        unlockAskAlerts();
+        if (!askAudio) return;
+        const now = askAudio.currentTime;
+        [880, 1174].forEach((freq, index) => {
+          const osc = askAudio.createOscillator();
+          const gain = askAudio.createGain();
+          osc.type = "sine";
+          osc.frequency.value = freq;
+          const start = now + index * 0.16;
+          gain.gain.setValueAtTime(0.0001, start);
+          gain.gain.exponentialRampToValueAtTime(0.18, start + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.22);
+          osc.connect(gain);
+          gain.connect(askAudio.destination);
+          osc.start(start);
+          osc.stop(start + 0.24);
+        });
+      } catch {}
+    }
+    function alertSessionQuestion(session) {
+      const name = sessionName(session);
+      playAskSound();
+      toast(`${name} needs your answer to continue`);
+      try {
+        if (!window.Notification || Notification.permission !== "granted") return;
+        const note = new Notification("Cloud Agent", {
+          body: `${name} asked a question and needs your answer to continue.`,
+          tag: `ask:${session.session_id}`,
+          renotify: true,
+        });
+        note.onclick = () => {
+          window.focus();
+          selectSession(session.session_id).catch(() => {});
+          note.close();
+        };
+      } catch {}
+    }
+    function noteAskingSessions() {
+      const live = new Set();
+      for (const session of sessions()) {
+        if (!session.asking) continue;
+        live.add(session.session_id);
+        if (askingSeen.has(session.session_id)) continue;
+        askingSeen.add(session.session_id);
+        alertSessionQuestion(session);
+      }
+      for (const id of [...askingSeen]) {
+        if (!live.has(id)) askingSeen.delete(id);
+      }
+    }
+    document.addEventListener("pointerdown", unlockAskAlerts, { once: true });
+    document.addEventListener("keydown", unlockAskAlerts, { once: true });
     async function api(path, options = {}) {
       const headers = { ...(options.headers || {}) };
       if (options.body !== undefined) headers["content-type"] = "application/json";
@@ -1510,7 +1576,7 @@
         const selected = !archived && session.session_id === state.activeId;
         const opening = !archived && session.session_id === state.openingId;
         const editing = state.renaming?.where === "sidebar" && state.renaming.id === session.session_id;
-        const color = session.state === "working" ? "bg-emerald-400" : session.state === "waiting" ? "bg-amber-400" : session.state === "error" ? "bg-red-400" : session.state === "finished" ? "bg-sky-400" : "bg-zinc-600";
+        const color = session.asking ? "bg-amber-300" : session.state === "working" ? "bg-emerald-400" : session.state === "waiting" ? "bg-amber-400" : session.state === "error" ? "bg-red-400" : session.state === "finished" ? "bg-sky-400" : "bg-zinc-600";
         const marker = opening
           ? `<span class="session-spinner" aria-hidden="true"></span>`
           : `<span class="w-2 h-2 rounded-full ${color} shrink-0"></span>`;
@@ -1518,6 +1584,8 @@
           ? (state.openingPhase === "waiting" ? "waiting…" : "opening…")
           : archived
             ? `${esc(session.agent_cli)} · archived`
+            : session.asking
+            ? `${esc(session.agent_cli)} · needs answer`
             : `${esc(session.agent_cli)} · ${esc(session.state)}`;
         const rowTone = opening
           ? "bg-surface-800 text-white border border-emerald-500/40"
@@ -3042,6 +3110,7 @@
       paintArchiveInactive();
       renderHost();
       paintOpenLists();
+      noteAskingSessions();
       const current = active();
       if (current?.queued) {
         holdForTurn(current.session_id);

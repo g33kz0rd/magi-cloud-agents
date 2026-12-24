@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { paneAtPrompt, paneLooksBusy } from "./activity.js";
+import { paneAsksQuestion, paneAtPrompt, paneLooksBusy } from "./activity.js";
 import { configureOpenCode, ensureAgentConfigs } from "./agent-config.js";
 import type { AgentCli } from "./agents.js";
 import { cursorLocalEnv, newAgentSessionId, openCodeModel, resolvedCommand } from "./agents.js";
@@ -636,6 +636,7 @@ export function publicSession(row: SessionRow) {
     tmux_name: row.tmux_name,
     local_path: repo ? (workdir ? path.join(repo.local_path, workdir) : repo.local_path) : "",
     last_agent_message: row.last_agent_message,
+    asking: paneAsksQuestion(row.last_agent_message),
     error_message: row.error_message,
     queued: Boolean(row.queued),
     updated_at: row.updated_at,
