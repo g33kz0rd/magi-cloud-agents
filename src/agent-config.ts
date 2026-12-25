@@ -20,7 +20,46 @@ Stay on \`main\`, or \`master\` when \`master\` is the default. Fetch origin, th
 If the pull cannot fast-forward, or local changes block it, stop and report that. Do not discard local work, force-push, reset, or rewrite history to make the pull succeed.
 `;
 
-export const AGENT_RULES = `${DEFAULT_BRANCH_RULE}\n${PULL_BEFORE_WORK_RULE}`;
+export const STRATOCUMULUS_ARTIFACTS_RULE = `# Stratocumulus artifacts
+
+Stratocumulus is the HTML artifact host on this machine. Create and replace artifacts with the localhost API.
+
+## Publish
+
+Write a renderable HTML page. Prefer \`index.html\`. Include the CSS, JavaScript, images, and other assets the page needs. Use relative URLs that match the uploaded paths.
+
+POST multipart form data to \`http://127.0.0.1:4400/api/artifacts\` from this host. Publishing needs no password or session.
+
+- Repeat the \`files\` field for every file.
+- Set each multipart filename to the path the page will request, including folders such as \`assets/app.js\`.
+- Optional \`hash\` is 8-64 letters, digits, \`_\`, or \`-\`. Omit \`hash\` to receive a 16-character hex hash.
+- Reserved hashes: \`login\`, \`logout\`, \`auth\`, \`api\`, \`static\`, \`account\`, \`health\`, \`favicon.ico\`.
+- The upload must include an HTML file. Limits are 40 files and 32 MiB.
+
+A new hash returns 201. Replacing a hash returns 200, sets \`replaced\` to true, and stores the previous files under \`backupId\`. The JSON body includes \`hash\`, \`url\`, \`created\`, \`replaced\`, \`backupId\`, and \`files\`.
+
+Call the API directly on localhost. Proxied requests, including the public URL and the LAN URL, are rejected.
+
+\`\`\`bash
+curl -sS -F hash=myhash01 \\
+  -F files=@index.html \\
+  -F 'files=@assets/app.js;filename=assets/app.js' \\
+  http://127.0.0.1:4400/api/artifacts
+\`\`\`
+
+## View
+
+Give the user both URLs after a successful publish:
+
+- \`https://stratocumulus.marcopaolantonio.com/{hash}/\`
+- \`http://192.168.68.61:4400/{hash}/\`
+
+Viewing requires sign-in. History for a replaced hash is \`/{hash}/{backupId}/\`.
+
+Publishing does not change any git repository.
+`;
+
+export const AGENT_RULES = `${DEFAULT_BRANCH_RULE}\n${PULL_BEFORE_WORK_RULE}\n${STRATOCUMULUS_ARTIFACTS_RULE}`;
 
 const SIDEBAR_CLOSED = "sidebar_default_open = false";
 
@@ -95,6 +134,7 @@ export function ensureAgentConfigs(home = process.env.HOME || "/home/gik"): void
   fs.mkdirSync(grokRules, { recursive: true });
   fs.writeFileSync(path.join(grokRules, "default-branch.md"), DEFAULT_BRANCH_RULE);
   fs.writeFileSync(path.join(grokRules, "pull-before-work.md"), PULL_BEFORE_WORK_RULE);
+  fs.writeFileSync(path.join(grokRules, "stratocumulus-artifacts.md"), STRATOCUMULUS_ARTIFACTS_RULE);
   ensureGrokSidebarClosed(home);
 
   const opencodeDir = path.join(home, ".config", "opencode");
