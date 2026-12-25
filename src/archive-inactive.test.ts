@@ -26,6 +26,8 @@ function stubConfig(dataDir: string) {
     lanPassword: "",
     sessionTtlMs: 60_000,
     secureCookies: false,
+    telegramBotToken: "",
+    telegramAllowedUsername: "g33kz0rd",
   });
 }
 

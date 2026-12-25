@@ -569,6 +569,22 @@ export async function sessionInfo(id: string): Promise<ReturnType<typeof publicS
   return publicSession(requireSession(id));
 }
 
+/** Type a follow-up into a live session pane. */
+export async function answerSession(id: string, text: string): Promise<ReturnType<typeof publicSession>> {
+  const prompt = text.trim();
+  if (!prompt) throw new HttpError(400, "answer is required");
+  const row = requireSession(id);
+  if (row.state === "archived") throw new HttpError(409, "That session is archived");
+  if (row.state === "finished" || row.state === "error") throw new HttpError(409, "That session is not running");
+  if (row.state === "suspended") throw new HttpError(409, "That session is suspended");
+  if (row.queued) throw new HttpError(409, "That session is still queued");
+  if (!(await tmuxHostUp()) || !(await tmuxHas(row.tmux_name))) {
+    throw new HttpError(409, "That session has no live pane");
+  }
+  await sendKeys(row.tmux_name, prompt);
+  return publicSession(requireSession(id));
+}
+
 export function requireSession(id: string): SessionRow {
   const row = db().prepare("SELECT * FROM agent_sessions WHERE id = ?").get(id) as SessionRow | undefined;
   if (!row) throw new HttpError(404, "Session not found");

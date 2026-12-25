@@ -16,6 +16,8 @@ export interface Config {
   lanPassword: string;
   sessionTtlMs: number;
   secureCookies: boolean;
+  telegramBotToken: string;
+  telegramAllowedUsername: string;
 }
 
 function masterKeyFrom(raw: string): Buffer {
@@ -35,8 +37,7 @@ function readOrCreateSecret(file: string, bytes: number): string {
   return value;
 }
 
-function loadDotEnv(): void {
-  const file = path.join(process.cwd(), ".env");
+function loadEnvFile(file: string): void {
   if (!fs.existsSync(file)) return;
   for (const line of fs.readFileSync(file, "utf8").split(/\r?\n/)) {
     const trimmed = line.trim();
@@ -57,10 +58,17 @@ function loadDotEnv(): void {
   }
 }
 
+function loadDotEnv(): void {
+  loadEnvFile(path.join(process.cwd(), ".env"));
+}
+
 export function loadConfig(): Config {
   loadDotEnv();
   const dataDir = process.env.DATA_DIR || path.join(process.cwd(), "data");
   fs.mkdirSync(dataDir, { recursive: true });
+  // Live secrets usually live in /etc/cloud-agent.env. This file lets the bot
+  // token be installed without rewriting that root-owned file.
+  loadEnvFile(path.join(dataDir, "telegram.env"));
 
   const masterRaw =
     process.env.MASTER_ENCRYPTION_KEY?.trim() ||
@@ -89,5 +97,7 @@ export function loadConfig(): Config {
     lanPassword: process.env.LAN_LOGIN_PASSWORD?.trim() || "",
     sessionTtlMs: (Number.isFinite(ttlHours) && ttlHours > 0 ? ttlHours : 168) * 60 * 60 * 1000,
     secureCookies: publicUrl.startsWith("https://"),
+    telegramBotToken: process.env.TELEGRAM_BOT_TOKEN?.trim() || "",
+    telegramAllowedUsername: (process.env.TELEGRAM_ALLOWED_USERNAME?.trim() || "g33kz0rd").replace(/^@/, ""),
   };
 }

@@ -11,6 +11,7 @@ import { openPageDb } from "./page-db.js";
 import { pumpJobs } from "./repos.js";
 import { startPtySweeper } from "./pty.js";
 import { reconcileSessions, startPoller } from "./sessions.js";
+import { startTelegram } from "./telegram.js";
 import { migrateLegacyUploads, uploadStore } from "./uploads.js";
 
 const cfg = loadConfig();
@@ -28,6 +29,7 @@ await reconcileSessions();
 pumpJobs();
 startPoller();
 startPtySweeper();
+await startTelegram();
 
 const app = await buildApp();
 await app.listen({ host: cfg.host, port: cfg.port });
@@ -35,3 +37,4 @@ app.log.info(`cloud-agent listening on ${cfg.host}:${cfg.port}`);
 app.log.info(`public url ${cfg.publicUrl}`);
 app.log.info(`google oauth ${cfg.googleClientId ? "configured" : "not configured"}`);
 app.log.info(`lan password ${cfg.lanPassword ? "configured" : "not configured"}`);
+app.log.info(`telegram ${cfg.telegramBotToken ? "configured" : "not configured"}`);

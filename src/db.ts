@@ -93,6 +93,37 @@ function migrate(database: Database.Database): void {
       created_at TEXT NOT NULL,
       last_used_at TEXT
     );
+
+    CREATE TABLE IF NOT EXISTS telegram_notices (
+      session_id TEXT PRIMARY KEY,
+      asking INTEGER NOT NULL DEFAULT 0,
+      asking_fp TEXT NOT NULL DEFAULT '',
+      state TEXT NOT NULL DEFAULT '',
+      error_fp TEXT NOT NULL DEFAULT '',
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS telegram_topics (
+      session_id TEXT PRIMARY KEY,
+      chat_id TEXT NOT NULL,
+      thread_id INTEGER NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS telegram_pending (
+      chat_id TEXT NOT NULL,
+      thread_id INTEGER NOT NULL DEFAULT 0,
+      intent TEXT NOT NULL,
+      slots TEXT NOT NULL DEFAULT '{}',
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (chat_id, thread_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS telegram_followups (
+      session_id TEXT PRIMARY KEY,
+      text TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
   `);
   const columns = database.prepare("PRAGMA table_info(agent_sessions)").all() as Array<{ name: string }>;
   const names = new Set(columns.map((column) => column.name));
