@@ -447,13 +447,15 @@ async function freeze(row: SessionRow): Promise<void> {
 export async function archiveSession(id: string): Promise<ReturnType<typeof publicSession>> {
   const row = requireSession(id);
   if (row.state === "archived") return publicSession(row);
-  if (await tmuxHas(row.tmux_name)) {
+  const hadTmux = await tmuxHas(row.tmux_name);
+  if (hadTmux) {
     const text = await capturePane(row.tmux_name);
     if (text) db().prepare("UPDATE agent_sessions SET last_agent_message = ? WHERE id = ?").run(text, row.id);
-    await tmuxKill(row.tmux_name);
   }
+  // Mark archived before killing tmux so a poller pass cannot treat the missing pane as a crash.
   setState(row.id, "archived", "");
   db().prepare("UPDATE agent_sessions SET queued = 0 WHERE id = ?").run(row.id);
+  if (hadTmux) await tmuxKill(row.tmux_name);
   await promoteQueued();
   return publicSession(requireSession(id));
 }
@@ -665,6 +667,34 @@ function setState(id: string, state: SessionRow["state"], error: string): void {
     .run(state, error || null, new Date().toISOString(), id);
 }
 
+function currentSession(id: string): SessionRow | undefined {
+  return db().prepare("SELECT * FROM agent_sessions WHERE id = ?").get(id) as SessionRow | undefined;
+}
+
+function isLivePollState(state: string): boolean {
+  return state === "working" || state === "waiting" || state === "suspended";
+}
+
+/** Poller writes must not revive a session that archive already moved. */
+function setLiveState(id: string, state: SessionRow["state"], error: string): void {
+  db()
+    .prepare(
+      "UPDATE agent_sessions SET state = ?, error_message = ?, updated_at = ? WHERE id = ? AND state IN ('working', 'waiting', 'suspended')",
+    )
+    .run(state, error || null, new Date().toISOString(), id);
+}
+
+/** A missing pane ends a working or waiting session, unless archive already changed it. */
+export function markMissingTmux(id: string): void {
+  const row = currentSession(id);
+  if (!row || !sessionLost(true, false, row.state)) return;
+  db()
+    .prepare(
+      "UPDATE agent_sessions SET state = 'error', error_message = ?, updated_at = ? WHERE id = ? AND state IN ('working', 'waiting')",
+    )
+    .run("tmux session ended", new Date().toISOString(), id);
+}
+
 export function startPoller(): void {
   if (poller) return;
   poller = setInterval(() => {
@@ -678,27 +708,37 @@ export async function reconcileSessions(): Promise<void> {
   const rows = db()
     .prepare("SELECT * FROM agent_sessions WHERE state IN ('working', 'waiting', 'suspended')")
     .all() as SessionRow[];
-  for (const row of rows) {
+  for (const snapshot of rows) {
+    let row = currentSession(snapshot.id);
+    if (!row || !isLivePollState(row.state)) continue;
     if (row.queued) {
       if (await tmuxHas(row.tmux_name)) {
-        db().prepare("UPDATE agent_sessions SET queued = 0 WHERE id = ?").run(row.id);
+        row = currentSession(row.id);
+        if (!row || row.state === "archived") continue;
+        db().prepare("UPDATE agent_sessions SET queued = 0 WHERE id = ? AND state != 'archived'").run(row.id);
         await tmuxPersist(row.tmux_name);
       } else if (row.queued !== 1 || row.state === "working") {
         db()
-          .prepare("UPDATE agent_sessions SET queued = 1, state = 'waiting', error_message = NULL, updated_at = ? WHERE id = ?")
+          .prepare(
+            "UPDATE agent_sessions SET queued = 1, state = 'waiting', error_message = NULL, updated_at = ? WHERE id = ? AND state IN ('working', 'waiting', 'suspended')",
+          )
           .run(new Date().toISOString(), row.id);
       }
       continue;
     }
     const hasSession = await tmuxHas(row.tmux_name);
+    row = currentSession(row.id);
+    if (!row || !isLivePollState(row.state)) continue;
     if (!hasSession) {
-      if (sessionLost(true, false, row.state)) setState(row.id, "error", "tmux session ended");
+      markMissingTmux(row.id);
       continue;
     }
     await tmuxPersist(row.tmux_name);
     await deliverPendingPrompt(row.id);
     const stopped = await isPaneStopped(row.tmux_name);
-    if (stopped && (row.state === "working" || row.state === "waiting")) setState(row.id, "suspended", "");
+    row = currentSession(row.id);
+    if (!row || !isLivePollState(row.state)) continue;
+    if (stopped && (row.state === "working" || row.state === "waiting")) setLiveState(row.id, "suspended", "");
     if (!stopped && row.state === "suspended") await signalPane(row.tmux_name, "STOP");
   }
   await promoteQueued();
@@ -713,35 +753,47 @@ async function refreshRunning(): Promise<void> {
   await promoteQueued();
 }
 
-async function refreshOne(row: SessionRow): Promise<void> {
-  if (row.queued) return;
+async function refreshOne(snapshot: SessionRow): Promise<void> {
+  let row = currentSession(snapshot.id);
+  if (!row || row.queued || !isLivePollState(row.state)) return;
   if (!(await tmuxHostUp())) return;
   const hasSession = await tmuxHas(row.tmux_name);
+  row = currentSession(row.id);
+  if (!row || row.queued || !isLivePollState(row.state)) return;
   if (!hasSession) {
-    if (sessionLost(true, false, row.state)) setState(row.id, "error", "tmux session ended");
+    markMissingTmux(row.id);
     return;
   }
   await deliverPendingPrompt(row.id);
+  row = currentSession(row.id);
+  if (!row || row.queued || !isLivePollState(row.state)) return;
   if (row.state === "suspended") {
     await refreshTitle(row);
     return;
   }
   const pane = await paneState(row.tmux_name);
+  row = currentSession(row.id);
+  if (!row || row.queued || !isLivePollState(row.state)) return;
   if (pane.dead) {
-    setState(row.id, pane.exitCode === 0 ? "finished" : "error", pane.exitCode === 0 ? "" : `agent exited ${pane.exitCode}`);
+    setLiveState(row.id, pane.exitCode === 0 ? "finished" : "error", pane.exitCode === 0 ? "" : `agent exited ${pane.exitCode}`);
     return;
   }
   if (await isPaneStopped(row.tmux_name)) {
-    setState(row.id, "suspended", "");
+    setLiveState(row.id, "suspended", "");
     return;
   }
   const text = await capturePane(row.tmux_name);
+  row = currentSession(row.id);
+  if (!row || row.queued || !isLivePollState(row.state)) return;
   if (text) {
-    db().prepare("UPDATE agent_sessions SET last_agent_message = ? WHERE id = ?").run(text, row.id);
+    db().prepare("UPDATE agent_sessions SET last_agent_message = ? WHERE id = ? AND state IN ('working', 'waiting', 'suspended')").run(
+      text,
+      row.id,
+    );
   }
   const busy = agentBusy(row.tmux_name, pane.pid, text);
-  if (busy === true && row.state !== "working") setState(row.id, "working", "");
-  else if (busy === false && row.state === "working") setState(row.id, "waiting", "");
+  if (busy === true && row.state !== "working") setLiveState(row.id, "working", "");
+  else if (busy === false && row.state === "working") setLiveState(row.id, "waiting", "");
   await refreshTitle(row);
 }
 

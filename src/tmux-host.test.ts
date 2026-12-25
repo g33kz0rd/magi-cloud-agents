@@ -15,6 +15,7 @@ test("a missing tmux name ends a working or waiting session only while the host 
   assert.equal(sessionLost(true, false, "suspended"), false);
   assert.equal(sessionLost(true, false, "finished"), false);
   assert.equal(sessionLost(true, false, "error"), false);
+  assert.equal(sessionLost(true, false, "archived"), false);
 });
 
 test("a pending prompt is eligible to send once the host and pane are alive", () => {

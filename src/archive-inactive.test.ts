@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { setConfig } from "./context.js";
 import { openDb } from "./db.js";
 import { HttpError } from "./errors.js";
-import { archiveInactiveSessions, isInactiveSessionState } from "./sessions.js";
+import { archiveInactiveSessions, archiveSession, isInactiveSessionState, markMissingTmux } from "./sessions.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -103,6 +103,30 @@ test("archive inactive stays in one repo and includes waiting sessions", async (
     assert.equal(states.sess_other_working, "working");
     const again = await archiveInactiveSessions("g33kz0rd/demo");
     assert.equal(again.archived, 0);
+  } finally {
+    cleanup(dataDir, database);
+  }
+});
+
+test("a missing pane does not turn a just-archived session into an error", async () => {
+  const { dataDir, database } = seed();
+  try {
+    await archiveSession("sess_waiting");
+    markMissingTmux("sess_waiting");
+    const archived = database.prepare("SELECT state, error_message FROM agent_sessions WHERE id = ?").get("sess_waiting") as {
+      state: string;
+      error_message: string | null;
+    };
+    assert.equal(archived.state, "archived");
+    assert.equal(archived.error_message, null);
+
+    markMissingTmux("sess_working");
+    const crashed = database.prepare("SELECT state, error_message FROM agent_sessions WHERE id = ?").get("sess_working") as {
+      state: string;
+      error_message: string | null;
+    };
+    assert.equal(crashed.state, "error");
+    assert.equal(crashed.error_message, "tmux session ended");
   } finally {
     cleanup(dataDir, database);
   }
