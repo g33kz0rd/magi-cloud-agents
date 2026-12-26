@@ -14,6 +14,7 @@ import {
   ignorePlanDir,
   listNestedGitRepos,
   nestedGitDir,
+  originRemoteUrl,
   syncDefaultBranch,
 } from "./git.js";
 
@@ -63,6 +64,21 @@ test("listNestedGitRepos finds nested git directories and skips dependencies", (
     assert.equal(nestedGitDir(root, "libs/core/extra"), path.join(root, "libs", "core", "extra"));
     assert.throws(() => nestedGitDir(root, "../outside"));
     assert.throws(() => nestedGitDir(root, "missing"));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("originRemoteUrl reads the nested checkout remote", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "origin-url-"));
+  try {
+    const nested = path.join(root, "projects", "app");
+    fs.mkdirSync(nested, { recursive: true });
+    git(root, ["init", "-b", "main"]);
+    git(nested, ["init", "-b", "main"]);
+    git(nested, ["remote", "add", "origin", "https://github.com/acme/nested-app.git"]);
+    assert.equal(originRemoteUrl(nested), "https://github.com/acme/nested-app.git");
+    assert.equal(originRemoteUrl(root), "");
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

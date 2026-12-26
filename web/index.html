@@ -4133,6 +4133,37 @@
       if (!path) return repo;
       return (repo.children || []).find((item) => item.path === path) || null;
     }
+    function parentGithubHref(slug) {
+      return `https://github.com/${String(slug || "").split("/").map((part) => encodeURIComponent(part)).join("/")}`;
+    }
+    function nestedRepoUrl(node) {
+      return String(node?.github_url || node?.remote_url || "").trim();
+    }
+    function paintRepoGithub(href) {
+      for (const id of ["repo-github", "repo-github-compact"]) {
+        const link = document.getElementById(id);
+        if (!link) continue;
+        if (href) {
+          link.href = href;
+          link.removeAttribute("aria-disabled");
+          link.classList.remove("pointer-events-none", "opacity-40");
+        } else {
+          link.removeAttribute("href");
+          link.setAttribute("aria-disabled", "true");
+          link.classList.add("pointer-events-none", "opacity-40");
+        }
+      }
+    }
+    function paintRepoMeta(path, repo, node) {
+      const meta = document.getElementById("repo-info-meta");
+      if (!meta) return;
+      const url = path ? nestedRepoUrl(node) : "";
+      if (url) {
+        meta.innerHTML = `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer" class="hover:text-zinc-300">${esc(url)}</a>`;
+        return;
+      }
+      meta.textContent = path || repo.id;
+    }
     async function openRepoInfo(slug, path, options = {}) {
       const repo = state.repos.find((item) => item.slug === slug);
       if (!repo) return;
@@ -4151,7 +4182,7 @@
       const request = ++repoInfoRequest;
       const where = path ? `${repo.slug} / ${path}` : repo.slug;
       document.getElementById("repo-info-title").textContent = where;
-      document.getElementById("repo-info-meta").textContent = path || repo.id;
+      paintRepoMeta(path || "", repo, node);
       const syncButton = document.getElementById("repo-sync");
       syncButton.dataset.slug = repo.slug;
       syncButton.dataset.path = path || "";
@@ -4164,11 +4195,7 @@
       paintRepoFilesLabel(repo.slug);
       syncButton.disabled = repo.clone_status !== "ready" || syncing.has(treeKey(repo.slug, path || ""));
       paintRepoNewSession(repo);
-      const githubHref = `https://github.com/${repo.slug.split("/").map((part) => encodeURIComponent(part)).join("/")}`;
-      const github = document.getElementById("repo-github");
-      const githubCompact = document.getElementById("repo-github-compact");
-      if (github) github.href = githubHref;
-      if (githubCompact) githubCompact.href = githubHref;
+      paintRepoGithub(path ? String(node.github_url || "").trim() : parentGithubHref(repo.slug));
       const base = [
         fact("Path", path ? `${String(repo.local_path).replace(/\/$/, "")}/${path}` : repo.local_path),
         fact("Clone", repo.clone_status),
@@ -4176,6 +4203,7 @@
         fact("Added", formatWhen(repo.created_at)),
         fact("Updated", formatWhen(repo.updated_at)),
       ];
+      if (path) base.unshift(fact("Repository", nestedRepoUrl(node)));
       if (!path && (repo.children || []).length) base.push(fact("Sub-repositories", String(repo.children.length)));
       if (repo.clone_error) base.push(fact("Clone error", repo.clone_error));
       const facts = document.getElementById("repo-info-facts");
@@ -4210,6 +4238,13 @@
           fact("Unpushed commits", String(status.unpushed_commits ?? 0)),
         ];
         if (status.error_message) gitFacts.push(fact("Git error", status.error_message));
+        if (path && (status.github_url || status.remote_url)) {
+          node.github_url = status.github_url || node.github_url || "";
+          node.remote_url = status.remote_url || node.remote_url || "";
+          paintRepoMeta(path, repo, node);
+          paintRepoGithub(String(node.github_url || "").trim());
+          base[0] = fact("Repository", nestedRepoUrl(node));
+        }
         facts.innerHTML = [...base, ...gitFacts].join("");
       } catch (err) {
         if (request !== repoInfoRequest) return;

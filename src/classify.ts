@@ -42,6 +42,16 @@ export function parseRepo(input: string): { owner: string; name: string; slug: s
   return { owner, name, slug: `${owner}/${name}` };
 }
 
+/** HTTPS GitHub URL for a slug or a git remote, including ssh:// remotes. */
+export function githubHttpsUrl(remote: string): string | null {
+  let value = remote.trim().replace(/\/+$/, "");
+  if (!value) return null;
+  const sshUrl = value.match(/^ssh:\/\/(?:git@)?github\.com\/(.+)$/i);
+  if (sshUrl?.[1]) value = sshUrl[1];
+  const parsed = parseRepo(value);
+  return parsed ? `https://github.com/${parsed.slug}` : null;
+}
+
 export function validBranch(branch: string): boolean {
   if (!branch || branch.length > 120) return false;
   if (branch.startsWith("-") || branch.startsWith("/") || branch.endsWith("/") || branch.endsWith(".")) {

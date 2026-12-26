@@ -2,11 +2,11 @@ import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { paneAsksQuestion } from "./activity.js";
-import { parseRepo, validHttpUrl, validRepoName } from "./classify.js";
+import { githubHttpsUrl, parseRepo, validHttpUrl, validRepoName } from "./classify.js";
 import { config } from "./context.js";
 import { db } from "./db.js";
 import { HttpError } from "./errors.js";
-import { cleanRelative, inspectGit, listNestedGitRepos, nestedGitDir, syncDefaultBranch, type GitStatus } from "./git.js";
+import { cleanRelative, inspectGit, listNestedGitRepos, nestedGitDir, originRemoteUrl, syncDefaultBranch, type GitStatus } from "./git.js";
 import { run } from "./proc.js";
 
 export interface RepoRow {
@@ -264,13 +264,18 @@ export function repoInfo(key: string): ReturnType<typeof publicRepo> {
   return publicRepo(findRepo(key));
 }
 
-export async function repoStatus(key: string, workdir = ""): Promise<{ repo: string; path: string } & GitStatus> {
+export async function repoStatus(
+  key: string,
+  workdir = "",
+): Promise<{ repo: string; path: string; remote_url: string; github_url: string } & GitStatus> {
   const row = findRepo(key);
   const place = workdir.trim() ? workdirDir(row.local_path, workdir) : { relative: "", dir: row.local_path };
   if (row.clone_status === "error") {
     return {
       repo: row.slug,
       path: place.relative,
+      remote_url: "",
+      github_url: "",
       status: "error",
       branch: null,
       uncommitted_files: 0,
@@ -282,6 +287,8 @@ export async function repoStatus(key: string, workdir = ""): Promise<{ repo: str
     return {
       repo: row.slug,
       path: place.relative,
+      remote_url: "",
+      github_url: "",
       status: "error",
       branch: null,
       uncommitted_files: 0,
@@ -290,7 +297,8 @@ export async function repoStatus(key: string, workdir = ""): Promise<{ repo: str
     };
   }
   const git = await inspectGit(place.dir);
-  return { repo: row.slug, path: place.relative, ...git };
+  const remote_url = originRemoteUrl(place.dir);
+  return { repo: row.slug, path: place.relative, remote_url, github_url: githubHttpsUrl(remote_url) || "", ...git };
 }
 
 export async function syncRepo(key: string, workdir = ""): Promise<{
@@ -345,11 +353,21 @@ export function publicRepo(row: RepoRow) {
   for (const session of sessions) {
     if (session.workdir) paths.add(session.workdir);
   }
-  const children = [...paths].sort().map((rel) => ({
-    path: rel,
-    name: rel.split("/").pop() || rel,
-    ...sessionBucket(sessions, rel),
-  }));
+  const children = [...paths].sort().map((rel) => {
+    let remote_url = "";
+    try {
+      remote_url = originRemoteUrl(nestedGitDir(row.local_path, rel));
+    } catch {
+      remote_url = "";
+    }
+    return {
+      path: rel,
+      name: rel.split("/").pop() || rel,
+      remote_url,
+      github_url: githubHttpsUrl(remote_url) || "",
+      ...sessionBucket(sessions, rel),
+    };
+  });
   return {
     id: row.id,
     slug: row.slug,

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { classifyGit, parseRepo, validBranch, validRepoName } from "./classify.js";
+import { classifyGit, githubHttpsUrl, parseRepo, validBranch, validRepoName } from "./classify.js";
 
 test("parseRepo accepts slugs and GitHub URLs", () => {
   assert.deepEqual(parseRepo("acme/backend-api"), {
@@ -13,6 +13,14 @@ test("parseRepo accepts slugs and GitHub URLs", () => {
   assert.equal(parseRepo("https://gitlab.com/acme/backend-api"), null);
   assert.equal(parseRepo("../etc/passwd"), null);
   assert.equal(parseRepo("acme/../../x"), null);
+});
+
+test("githubHttpsUrl turns remotes into a GitHub page URL", () => {
+  assert.equal(githubHttpsUrl("https://github.com/acme/backend-api.git"), "https://github.com/acme/backend-api");
+  assert.equal(githubHttpsUrl("git@github.com:acme/backend-api.git"), "https://github.com/acme/backend-api");
+  assert.equal(githubHttpsUrl("ssh://git@github.com/acme/backend-api.git"), "https://github.com/acme/backend-api");
+  assert.equal(githubHttpsUrl("https://gitlab.com/acme/backend-api"), null);
+  assert.equal(githubHttpsUrl(""), null);
 });
 
 test("validRepoName accepts a GitHub repository name", () => {

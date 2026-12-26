@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { classifyGit, validBranch, type RepoSyncStatus } from "./classify.js";
@@ -239,6 +240,28 @@ export function nestedGitDir(root: string, workdir: string): string {
   }
   if (!fs.existsSync(path.join(realAbs, ".git"))) throw new Error("Sub-repository not found");
   return realAbs;
+}
+
+const remoteCache = new Map<string, { at: number; remote: string }>();
+
+/** Origin URL of a checkout, or empty when origin is missing. */
+export function originRemoteUrl(dir: string): string {
+  const now = Date.now();
+  const hit = remoteCache.get(dir);
+  if (hit && now - hit.at < 10_000) return hit.remote;
+  let remote = "";
+  try {
+    remote = execFileSync("git", ["remote", "get-url", "origin"], {
+      cwd: dir,
+      encoding: "utf8",
+      timeout: 5_000,
+      stdio: ["ignore", "pipe", "pipe"],
+    }).trim();
+  } catch {
+    remote = "";
+  }
+  remoteCache.set(dir, { at: now, remote });
+  return remote;
 }
 
 function submodulePaths(root: string): string[] {
