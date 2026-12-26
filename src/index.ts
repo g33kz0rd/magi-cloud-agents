@@ -10,7 +10,7 @@ import { openDb } from "./db.js";
 import { openPageDb } from "./page-db.js";
 import { pumpJobs } from "./repos.js";
 import { startPtySweeper } from "./pty.js";
-import { reconcileSessions, startPoller } from "./sessions.js";
+import { reconcileSessions, startAutoArchive, startPoller } from "./sessions.js";
 import { startTelegram } from "./telegram.js";
 import { migrateLegacyUploads, uploadStore } from "./uploads.js";
 
@@ -28,6 +28,7 @@ fs.rmSync(path.join(cfg.dataDir, "setup-token"), { force: true });
 await reconcileSessions();
 pumpJobs();
 startPoller();
+startAutoArchive();
 startPtySweeper();
 await startTelegram();
 

@@ -51,9 +51,14 @@ export interface StartInput {
 }
 
 let poller: NodeJS.Timeout | null = null;
+let autoArchive: NodeJS.Timeout | null = null;
 let gate: Promise<void> = Promise.resolve();
 let promoteAgain = false;
 let promoting = false;
+
+/** Idle sessions stay listed for an hour, then auto-archive. */
+export const AUTO_ARCHIVE_IDLE_MS = 60 * 60 * 1000;
+const AUTO_ARCHIVE_EVERY_MS = 60_000;
 
 function withGate<T>(task: () => Promise<T>): Promise<T> {
   const run = gate.then(task, task);
@@ -480,6 +485,69 @@ export async function archiveInactiveSessions(repoKey: string): Promise<{ archiv
     session_ids.push(row.id);
   }
   return { archived: session_ids.length, session_ids };
+}
+
+/**
+ * Working, waiting for the user, asking, and queued sessions stay live.
+ * Finished, suspended, and failed sessions can age out after an hour idle.
+ */
+export function isAutoArchiveProtected(row: Pick<SessionRow, "state" | "queued" | "last_agent_message">): boolean {
+  if (row.queued) return true;
+  if (row.state === "working" || row.state === "waiting" || row.state === "archived") return true;
+  if (paneAsksQuestion(row.last_agent_message || "")) return true;
+  return false;
+}
+
+export function isStaleForAutoArchive(
+  row: Pick<SessionRow, "state" | "queued" | "last_agent_message" | "updated_at">,
+  now = Date.now(),
+  idleMs = AUTO_ARCHIVE_IDLE_MS,
+): boolean {
+  if (isAutoArchiveProtected(row)) return false;
+  if (row.state !== "finished" && row.state !== "suspended" && row.state !== "error") {
+    return false;
+  }
+  const updated = Date.parse(row.updated_at);
+  if (!Number.isFinite(updated)) return false;
+  return now - updated >= idleMs;
+}
+
+export async function archiveStaleSessions(
+  now = Date.now(),
+  idleMs = AUTO_ARCHIVE_IDLE_MS,
+): Promise<{ archived: number; session_ids: string[] }> {
+  const cutoff = new Date(now - idleMs).toISOString();
+  const rows = db()
+    .prepare(
+      `SELECT * FROM agent_sessions
+       WHERE state IN ('finished', 'suspended', 'error')
+         AND queued = 0
+         AND updated_at <= ?
+       ORDER BY updated_at`,
+    )
+    .all(cutoff) as SessionRow[];
+  const session_ids: string[] = [];
+  for (const row of rows) {
+    const current = currentSession(row.id);
+    if (!current || !isStaleForAutoArchive(current, now, idleMs)) continue;
+    try {
+      await archiveSession(current.id);
+      session_ids.push(current.id);
+    } catch (err) {
+      console.error(`auto-archive failed for ${current.id}:`, err instanceof Error ? err.message : err);
+    }
+  }
+  return { archived: session_ids.length, session_ids };
+}
+
+export function startAutoArchive(): void {
+  if (autoArchive) return;
+  const tick = () => {
+    void archiveStaleSessions().catch((err) => console.error(err));
+  };
+  tick();
+  autoArchive = setInterval(tick, AUTO_ARCHIVE_EVERY_MS);
+  autoArchive.unref();
 }
 
 /** Put an archived session back in the live list without starting its CLI. */
