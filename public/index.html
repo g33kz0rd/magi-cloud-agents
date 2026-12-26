@@ -675,6 +675,7 @@
           <div class="min-w-[10rem] flex-1">
             <div class="flex items-center gap-2 min-w-0">
               <h2 id="repo-info-title" class="text-sm font-semibold text-white truncate">Repository</h2>
+              <span id="repo-status" class="font-mono text-[11px] shrink-0 text-zinc-500"></span>
               <button id="repo-sync" type="button" title="Stash changes and pull latest from main or master" class="p-1 rounded text-zinc-400 hover:bg-surface-800 hover:text-emerald-300 disabled:opacity-30">
                 <svg viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 4v11"/><path d="m7 11 5 5 5-5"/><path d="M5 20h14"/></svg>
               </button>
@@ -1706,8 +1707,6 @@
         const archivedMatches = searching ? (node.archived_sessions || []).filter(sessionHit) : [];
         const expanded = searching ? true : !collapsedTrees.has(key);
         const ready = repo.clone_status === "ready";
-        const badge = ready ? (node.locked ? "1/1 active" : "idle") : esc(repo.clone_status);
-        const archived = node.archived_sessions || [];
         const canFold = Boolean(kids.length || (node.sessions || []).length || (!nodePath && repo.clone_error));
         const chevron = !searching && canFold
           ? `<button type="button" data-toggle-tree="${esc(key)}" title="${expanded ? "Collapse" : "Expand"}" aria-expanded="${expanded ? "true" : "false"}" class="p-0.5 rounded text-zinc-500 hover:text-zinc-200">${icon(expanded ? '<path d="m6 9 6 6 6-6"/>' : '<path d="m9 6 6 6-6 6"/>')}</button>`
@@ -1721,11 +1720,7 @@
           <div class="px-1 flex items-center gap-1 text-xs text-zinc-400">
             ${chevron}
             <button type="button" data-repo-info="${esc(repo.slug)}" data-repo-path="${esc(nodePath)}" title="${esc(full + " — repository information")}" class="truncate flex-1 min-w-0 text-left bg-transparent text-zinc-200 hover:text-white">${esc(label)}</button>
-            <button type="button" data-sync-repo="${esc(repo.slug)}" data-sync-path="${esc(nodePath)}" title="Stash changes and pull latest from main or master" ${ready && !syncing.has(key) ? "" : "disabled"} class="p-1 rounded text-zinc-400 hover:bg-surface-800 hover:text-emerald-300 disabled:opacity-30 disabled:pointer-events-none">${icon('<path d="M12 4v11"/><path d="m7 11 5 5 5-5"/><path d="M5 20h14"/>')}</button>
-            <span class="font-mono text-[10px] shrink-0">${badge}</span>
-            <button type="button" data-start-repo="${esc(repo.slug)}" data-start-path="${esc(nodePath)}" title="Start session" ${ready ? "" : "disabled"} class="p-1 rounded text-emerald-400 hover:bg-surface-800 disabled:opacity-30 disabled:pointer-events-none">${icon('<path d="M12 5v14M5 12h14"/>')}</button>
-            <button type="button" data-files="${esc(repo.slug)}" data-files-path="${esc(nodePath)}" title="Attached files" class="p-1 rounded text-zinc-400 hover:bg-surface-800 hover:text-zinc-200">${icon('<path d="M14 3H7a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5"/>')}</button>
-            <button type="button" data-archives="${esc(repo.slug)}" data-archive-path="${esc(nodePath)}" title="Archived sessions" class="p-1 rounded text-zinc-400 hover:bg-surface-800 hover:text-zinc-200 inline-flex items-center gap-0.5">${icon('<path d="M3 7h18M5 7v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V7M9 11h6"/>')}${archived.length ? `<span class="text-[10px] font-mono">${archived.length}</span>` : ""}</button>
+            <button type="button" data-start-repo="${esc(repo.slug)}" data-start-path="${esc(nodePath)}" title="New session" aria-label="New session" ${ready ? "" : "disabled"} class="p-1 rounded text-emerald-400 hover:bg-surface-800 disabled:opacity-30 disabled:pointer-events-none">${icon('<path d="M12 5v14M5 12h14"/>')}</button>
           </div>
           ${body}
         </section>`;
@@ -3636,11 +3631,6 @@
         renderSidebar();
         return;
       }
-      const sync = event.target.closest("[data-sync-repo]");
-      if (sync) {
-        await runSync(sync.dataset.syncRepo, sync.dataset.syncPath || "");
-        return;
-      }
       const more = event.target.closest("[data-session-more]");
       if (more) {
         const id = more.dataset.sessionMore || "";
@@ -3672,8 +3662,6 @@
       }
       const start = event.target.closest("[data-start-repo]");
       if (start) { setNav(false); openSessionModal(start.dataset.startRepo, start.dataset.startPath || ""); return; }
-      const files = event.target.closest("[data-files]");
-      if (files) { setNav(false); openFilesModal(files.dataset.files, files.dataset.filesPath || "").catch((err) => toast(err.message, { sticky: true })); return; }
       const archives = event.target.closest("[data-archives]");
       if (archives) { setNav(false); openArchiveModal(archives.dataset.archives, archives.dataset.archivePath || "").catch((err) => toast(err.message, { sticky: true })); return; }
       const info = event.target.closest("[data-repo-info]");
@@ -4258,6 +4246,7 @@
       filesButton.dataset.path = path || "";
       paintRepoFilesLabel(repo.slug);
       syncButton.disabled = repo.clone_status !== "ready" || syncing.has(treeKey(repo.slug, path || ""));
+      paintRepoStatus(repo, node);
       paintRepoNewSession(repo);
       paintRepoGithub(path ? String(node.github_url || "").trim() : parentGithubHref(repo.slug));
       const identity = repoIdentity(repo, path || "");
@@ -4326,6 +4315,27 @@
         if (request !== repoInfoRequest) return;
         facts.innerHTML = [...base, fact("Git", err.message)].join("");
       }
+    }
+    function repoStatusText(repo, node) {
+      if (!repo) return "";
+      if (repo.clone_status !== "ready") return repo.clone_status || "";
+      return node?.locked ? "1/1 active" : "idle";
+    }
+    function paintRepoStatus(repo, node) {
+      const status = document.getElementById("repo-status");
+      if (!status) return;
+      const text = repoStatusText(repo, node);
+      status.textContent = text;
+      status.title = text === "1/1 active"
+        ? "An agent is working in this repository"
+        : text === "idle"
+          ? "No agent is working in this repository"
+          : text;
+      status.className = text === "1/1 active"
+        ? "font-mono text-[11px] shrink-0 text-emerald-400"
+        : text === "idle"
+          ? "font-mono text-[11px] shrink-0 text-zinc-500"
+          : "font-mono text-[11px] shrink-0 text-amber-300";
     }
     function paintRepoNewSession(repo) {
       const button = document.getElementById("repo-new-session");
@@ -4444,7 +4454,10 @@
         const repo = state.repos.find((item) => item.slug === slug);
         const node = repo ? repoNode(repo, path) : null;
         if (node) paintRepoSessions(node);
-        if (repo) paintRepoNewSession(repo);
+        if (repo) {
+          paintRepoStatus(repo, node);
+          paintRepoNewSession(repo);
+        }
         if (repoInfoTab === "archives" && slug) paintRepoArchives(slug, path);
       }
       paintRenameSurfaces();

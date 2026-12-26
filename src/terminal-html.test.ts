@@ -326,6 +326,12 @@ test("the page serves the html view toggle from both copies", () => {
   assert.match(web, /id="repo-info-page"/);
   assert.match(web, /id="repo-info-close"/);
   assert.match(web, /id="repo-new-session"/);
+  assert.match(web, /id="repo-status"/);
+  assert.match(web, /function paintRepoStatus/);
+  assert.match(web, /function repoStatusText/);
+  assert.match(web, /data-start-repo/);
+  assert.doesNotMatch(web, /data-sync-repo/);
+  assert.doesNotMatch(web, /data-files=/);
   assert.match(web, /function openRepoPageSession/);
   assert.match(web, /function nestedRepoUrl/);
   assert.match(web, /paintRepoGithub\(path \? String\(node\.github_url \|\| ""\)\.trim\(\) : parentGithubHref\(repo\.slug\)\)/);
