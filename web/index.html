@@ -856,7 +856,7 @@
   <script src="https://cdn.jsdelivr.net/npm/xterm-addon-fit@0.8.0/lib/xterm-addon-fit.min.js"></script>
   <script>
     const TEST_PROMPT = "test123";
-    const state = { email: "", repos: [], models: [], providers: null, host: null, usage: null, activeId: localStorage.getItem("ca-session") || "", openingId: "", openingPhase: "", cli: "cursor-cli", config: null, renaming: null, rowMenuId: "" };
+    const state = { email: "", repos: [], githubOwner: "", models: [], providers: null, host: null, usage: null, activeId: localStorage.getItem("ca-session") || "", openingId: "", openingPhase: "", cli: "cursor-cli", config: null, renaming: null, rowMenuId: "" };
     let renameRedraw = false;
     let renameCancel = false;
     let renameBusy = false;
@@ -978,7 +978,8 @@
         history[replace ? "replaceState" : "pushState"]({ slug: slug || "", sessionId: sessionId || "" }, "", path);
       }
       const current = sessionId ? active() : null;
-      document.title = current ? `${sessionName(current)} · Cloud Agent` : slug ? `${slug} · Cloud Agent` : "Cloud Agent";
+      const titled = slug ? state.repos.find((item) => item.slug === slug) : null;
+      document.title = current ? `${sessionName(current)} · Cloud Agent` : titled ? `${repoTitle(titled, "")} · Cloud Agent` : slug ? `${slug} · Cloud Agent` : "Cloud Agent";
     }
     function findSessionRecord(id) {
       for (const repo of state.repos) {
@@ -1322,6 +1323,67 @@
       const slug = String(repo?.slug || repo?.name || "");
       return slug.split("/").pop() || slug;
     }
+    function splitSlug(slug) {
+      const value = String(slug || "");
+      const cut = value.indexOf("/");
+      if (cut <= 0 || cut === value.length - 1) return { owner: "", name: value };
+      return { owner: value.slice(0, cut), name: value.slice(cut + 1) };
+    }
+    function githubRepoParts(url) {
+      const match = String(url || "").trim().match(/github\.com[/:]([^/\s]+)\/([^/\s?#]+)/i);
+      if (!match) return null;
+      const name = match[2].replace(/\.git$/i, "");
+      if (!match[1] || !name) return null;
+      return { owner: match[1], name, slug: `${match[1]}/${name}` };
+    }
+    function ownGithubOwner() {
+      const named = String(state.githubOwner || "").trim();
+      if (named) return named;
+      const counts = new Map();
+      for (const repo of state.repos || []) {
+        const owner = splitSlug(repo.slug).owner;
+        if (!owner) continue;
+        counts.set(owner, (counts.get(owner) || 0) + 1);
+      }
+      let best = "";
+      let bestCount = 0;
+      for (const [owner, count] of counts) {
+        if (count > bestCount) {
+          best = owner;
+          bestCount = count;
+        }
+      }
+      return best;
+    }
+    function repoIdentity(repo, path) {
+      if (path) {
+        const child = (repo?.children || []).find((item) => item.path === path) || null;
+        const remote = githubRepoParts(child?.github_url || child?.remote_url || "");
+        if (remote) return remote;
+        const name = String(child?.name || String(path).split("/").pop() || path);
+        return { owner: "", name, slug: name };
+      }
+      const parts = splitSlug(repo?.slug);
+      return { owner: parts.owner, name: parts.name, slug: String(repo?.slug || parts.name) };
+    }
+    function isOwnOwner(owner) {
+      const own = ownGithubOwner();
+      return Boolean(owner && own && owner.toLowerCase() === own.toLowerCase());
+    }
+    function repoTitle(repo, path) {
+      const id = repoIdentity(repo, path || "");
+      if (!id.owner || isOwnOwner(id.owner)) return id.name || id.slug;
+      return id.slug;
+    }
+    function repoPageTitle(repo, path) {
+      const id = repoIdentity(repo, path || "");
+      return id.slug || id.name || String(repo?.slug || "");
+    }
+    function repoFullLabel(repo, path) {
+      if (!path) return String(repo?.slug || "");
+      const id = repoIdentity(repo, path);
+      return id.slug && id.slug !== path ? `${repo.slug} / ${path} (${id.slug})` : `${repo.slug} / ${path}`;
+    }
     function archiveRepoContext() {
       const current = active();
       if (current?.repo?.slug) {
@@ -1632,14 +1694,13 @@
         sortTree(roots);
         return roots;
       };
-      const renderNode = (repo, node, parentPath, depth) => {
+      const renderNode = (repo, node, depth) => {
         const nodePath = node.path || "";
-        const relative = nodePath ? nodePath.slice(parentPath ? parentPath.length + 1 : 0) : repo.slug;
-        const label = relative || nodePath || repo.slug;
-        const full = nodePath ? `${repo.slug} / ${nodePath}` : repo.slug;
+        const label = repoTitle(repo, nodePath);
+        const full = repoFullLabel(repo, nodePath);
         const key = treeKey(repo.slug, nodePath);
         const kids = node.children || [];
-        const repoHit = searching && textMatches(query, [label, full, repo.slug, nodePath]);
+        const repoHit = searching && textMatches(query, [label, full, repo.slug, nodePath, node.name, node.github_url]);
         const sessionHit = (session) => textMatches(query, [sessionName(session), session.branch, session.agent_cli, session.state, session.model, label, full]);
         const live = !searching || repoHit ? (node.sessions || []) : (node.sessions || []).filter(sessionHit);
         const archivedMatches = searching ? (node.archived_sessions || []).filter(sessionHit) : [];
@@ -1651,7 +1712,7 @@
         const chevron = !searching && canFold
           ? `<button type="button" data-toggle-tree="${esc(key)}" title="${expanded ? "Collapse" : "Expand"}" aria-expanded="${expanded ? "true" : "false"}" class="p-0.5 rounded text-zinc-500 hover:text-zinc-200">${icon(expanded ? '<path d="m6 9 6 6 6-6"/>' : '<path d="m9 6 6 6-6 6"/>')}</button>`
           : `<span class="inline-block w-4 shrink-0"></span>`;
-        const childrenHtml = expanded ? kids.map((child) => renderNode(repo, child, nodePath, depth + 1)).join("") : "";
+        const childrenHtml = expanded ? kids.map((child) => renderNode(repo, child, depth + 1)).join("") : "";
         if (searching && !repoHit && !live.length && !archivedMatches.length && !childrenHtml) return "";
         const body = expanded
           ? `<div class="space-y-1">${sessionRows(live, repo.slug, nodePath, false)}${sessionRows(archivedMatches, repo.slug, nodePath, true)}</div>${childrenHtml}${!searching && !nodePath && repo.clone_error ? `<p class="px-2 text-[10px] text-red-400">${esc(repo.clone_error)}</p>` : ""}`
@@ -1675,7 +1736,7 @@
         archived_sessions: repo.archived_sessions,
         locked: repo.locked,
         children: nestChildren(repo.children || []),
-      }, "", 0)).join("");
+      }, 0)).join("");
       const note = searching && shown ? `<p class="px-1 pb-1 text-[10px] font-mono text-zinc-500">${shown} session${shown === 1 ? "" : "s"}</p>` : "";
       root.innerHTML = html ? `${note}${html}` : `<p class="text-xs text-zinc-500 px-2">No sessions match.</p>`;
       root.scrollTop = scroll;
@@ -1710,7 +1771,9 @@
       }
       paintSessionTitle(current);
       const repoBadge = document.getElementById("repo-badge");
-      repoBadge.textContent = current.repo.workdir ? `${current.repo.slug} / ${current.repo.workdir}` : current.repo.slug;
+      const badgeRepo = state.repos.find((item) => item.slug === current.repo.slug) || current.repo;
+      repoBadge.textContent = repoTitle(badgeRepo, current.repo.workdir || "");
+      repoBadge.title = `${repoFullLabel(badgeRepo, current.repo.workdir || "")} — repository information`;
       repoBadge.dataset.slug = current.repo.slug;
       repoBadge.dataset.path = current.repo.workdir || "";
       repoBadge.classList.remove("hidden");
@@ -3097,6 +3160,7 @@
     async function refresh() {
       const [repos, host] = await Promise.all([api("/api/repos"), api("/api/host")]);
       state.repos = repos.repos;
+      state.githubOwner = repos.github_owner || "";
       state.host = host;
       if (state.activeId && !sessions().some((session) => session.session_id === state.activeId)) {
         const missing = state.activeId;
@@ -4025,9 +4089,9 @@
       const workdir = tab === -1 ? "" : raw.slice(tab + 1);
       const repo = state.repos.find((item) => item.slug === slug);
       if (!repo) return null;
-      if (!workdir) return { slug, workdir: "", locked: repo.locked, label: repo.slug };
+      if (!workdir) return { slug, workdir: "", locked: repo.locked, label: repoTitle(repo, "") };
       const child = (repo.children || []).find((item) => item.path === workdir);
-      return { slug, workdir, locked: Boolean(child?.locked), label: `${repo.slug} / ${workdir}` };
+      return { slug, workdir, locked: Boolean(child?.locked), label: repoTitle(repo, workdir) };
     }
     function creatingNewRepo() {
       const row = document.getElementById("create-repo-row");
@@ -4046,8 +4110,8 @@
       const choices = [];
       for (const repo of state.repos) {
         if (repo.clone_status !== "ready") continue;
-        choices.push({ slug: repo.slug, path: "", label: repo.slug });
-        for (const child of repo.children || []) choices.push({ slug: repo.slug, path: child.path, label: `${repo.slug} / ${child.path}` });
+        choices.push({ slug: repo.slug, path: "", label: repoTitle(repo, "") });
+        for (const child of repo.children || []) choices.push({ slug: repo.slug, path: child.path, label: repoTitle(repo, child.path) });
       }
       const select = document.getElementById("session-repo");
       select.innerHTML = `<option value="">Select repo...</option>${choices.map((choice) => `<option value="${esc(repoOptionValue(choice.slug, choice.path))}">${esc(choice.label)}</option>`).join("")}`;
@@ -4162,7 +4226,7 @@
         meta.innerHTML = `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer" class="hover:text-zinc-300">${esc(url)}</a>`;
         return;
       }
-      meta.textContent = path || repo.id;
+      meta.textContent = path || repo.slug || repo.id;
     }
     async function openRepoInfo(slug, path, options = {}) {
       const repo = state.repos.find((item) => item.slug === slug);
@@ -4180,8 +4244,8 @@
         repoInfoPushed = false;
       }
       const request = ++repoInfoRequest;
-      const where = path ? `${repo.slug} / ${path}` : repo.slug;
-      document.getElementById("repo-info-title").textContent = where;
+      document.getElementById("repo-info-title").textContent = repoPageTitle(repo, path || "");
+      document.title = `${repoPageTitle(repo, path || "")} · Cloud Agent`;
       paintRepoMeta(path || "", repo, node);
       const syncButton = document.getElementById("repo-sync");
       syncButton.dataset.slug = repo.slug;
@@ -4196,14 +4260,20 @@
       syncButton.disabled = repo.clone_status !== "ready" || syncing.has(treeKey(repo.slug, path || ""));
       paintRepoNewSession(repo);
       paintRepoGithub(path ? String(node.github_url || "").trim() : parentGithubHref(repo.slug));
+      const identity = repoIdentity(repo, path || "");
       const base = [
+        fact("Owner", identity.owner),
+        fact("Repository", repoPageTitle(repo, path || "")),
         fact("Path", path ? `${String(repo.local_path).replace(/\/$/, "")}/${path}` : repo.local_path),
         fact("Clone", repo.clone_status),
         fact("Lock", node.locked ? "An agent is working" : "Idle"),
         fact("Added", formatWhen(repo.created_at)),
         fact("Updated", formatWhen(repo.updated_at)),
       ];
-      if (path) base.unshift(fact("Repository", nestedRepoUrl(node)));
+      if (path) {
+        base.splice(2, 0, fact("Subfolder", path), fact("Parent", repo.slug));
+        base.push(fact("GitHub", nestedRepoUrl(node)));
+      }
       if (!path && (repo.children || []).length) base.push(fact("Sub-repositories", String(repo.children.length)));
       if (repo.clone_error) base.push(fact("Clone error", repo.clone_error));
       const facts = document.getElementById("repo-info-facts");
@@ -4243,7 +4313,13 @@
           node.remote_url = status.remote_url || node.remote_url || "";
           paintRepoMeta(path, repo, node);
           paintRepoGithub(String(node.github_url || "").trim());
-          base[0] = fact("Repository", nestedRepoUrl(node));
+          const githubAt = base.findIndex((item) => item.includes(">GitHub<"));
+          if (githubAt >= 0) base[githubAt] = fact("GitHub", nestedRepoUrl(node));
+          const identityNow = repoIdentity(repo, path || "");
+          base[0] = fact("Owner", identityNow.owner);
+          base[1] = fact("Repository", repoPageTitle(repo, path || ""));
+          document.getElementById("repo-info-title").textContent = repoPageTitle(repo, path || "");
+          document.title = `${repoPageTitle(repo, path || "")} · Cloud Agent`;
         }
         facts.innerHTML = [...base, ...gitFacts].join("");
       } catch (err) {

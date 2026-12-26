@@ -329,7 +329,15 @@ test("the page serves the html view toggle from both copies", () => {
   assert.match(web, /function openRepoPageSession/);
   assert.match(web, /function nestedRepoUrl/);
   assert.match(web, /paintRepoGithub\(path \? String\(node\.github_url \|\| ""\)\.trim\(\) : parentGithubHref\(repo\.slug\)\)/);
-  assert.match(web, /fact\("Repository", nestedRepoUrl\(node\)\)/);
+  assert.match(web, /function repoTitle/);
+  assert.match(web, /function repoPageTitle/);
+  assert.match(web, /function repoFullLabel/);
+  assert.match(web, /github_owner/);
+  assert.match(web, /fact\("Owner", identity\.owner\)/);
+  assert.match(web, /fact\("Subfolder", path\)/);
+  assert.match(web, /fact\("Parent", repo\.slug\)/);
+  assert.match(web, /fact\("GitHub", nestedRepoUrl\(node\)\)/);
+  assert.match(web, /repoBadge\.textContent = repoTitle\(badgeRepo, current\.repo\.workdir \|\| ""\)/);
   assert.match(web, /id="session-pane"/);
   const repoBody = web.match(/id="repo-info-body"[\s\S]*?id="repo-info-sessions"/)?.[0] || "";
   assert.match(repoBody, /class="w-full space-y-6"/);

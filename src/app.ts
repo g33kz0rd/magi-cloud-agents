@@ -29,7 +29,7 @@ import { modelsPublic, providerPublic, saveProviders } from "./providers.js";
 import { latestSessionPage, saveSessionPage } from "./page-db.js";
 import { parseAppPath } from "./page-path.js";
 import { attachPty } from "./pty.js";
-import { createGithubRepo, findRepo, githubRepos, listRepos, queueClone, repoInfo, repoStatus, syncRepo, updateRepoTargets } from "./repos.js";
+import { createGithubRepo, findRepo, githubOwnerName, githubRepos, listRepos, queueClone, repoInfo, repoStatus, syncRepo, updateRepoTargets } from "./repos.js";
 import { archiveInactiveSessions, archiveSession, attachSession, changeModel, createSession, executePlan, renameSession, requireSession, resumeSession, sessionDropDir, sessionInfo, suspendSession, unarchiveSession } from "./sessions.js";
 import { allowsHtmlView } from "./terminal-view.js";
 import {
@@ -268,7 +268,7 @@ export async function buildApp() {
     }
   });
 
-  app.get("/api/repos", async () => listRepos());
+  app.get("/api/repos", async () => ({ ...listRepos(), github_owner: await githubOwnerName() }));
   app.post("/api/repos/async", async (request, reply) => {
     try {
       const body = request.body as { repo?: string; prod_url?: string; dev_url?: string | null };

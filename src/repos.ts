@@ -186,6 +186,21 @@ async function githubLogin(): Promise<string> {
   return login;
 }
 
+let githubOwnerCache: { at: number; login: string } | null = null;
+
+/** Signed-in GitHub login, cached so the repo list poll does not call gh every few seconds. */
+export async function githubOwnerName(): Promise<string> {
+  const now = Date.now();
+  if (githubOwnerCache && now - githubOwnerCache.at < 10 * 60_000) return githubOwnerCache.login;
+  try {
+    const login = await githubLogin();
+    githubOwnerCache = { at: now, login };
+    return login;
+  } catch {
+    return githubOwnerCache?.login || "";
+  }
+}
+
 /** Create a repository on the signed-in GitHub account, clone it, and mark it ready. */
 export async function createGithubRepo(input: { name: string; isPrivate: boolean }): Promise<ReturnType<typeof publicRepo>> {
   const name = input.name.trim();
